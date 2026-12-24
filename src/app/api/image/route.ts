@@ -19,8 +19,8 @@ const ASPECT_DIMS: Record<string, { w: number; h: number }> = {
 
 function makeGenerationPrompt(prompt: string): string {
   const anatomyRequest = /\b(heart|cardiac)\b/i.test(prompt) &&
-    /\b(diagram|picture|image|illustration|show|draw|example|anatomy|structure|label|labeled|labelled|part)\b/i.test(prompt);
-  const wantsLabels = /\b(label|labeled|labelled|annotate|annotation|mark the parts|identify the parts)\b/i.test(prompt);
+    /\b(diagram|picture|image|illustration|show|draw|provide|give|example|anatomy|structure|label|labeled|labelled|labels|lable|lables|part|parts)\b/i.test(prompt);
+  const wantsLabels = /\b(label|labeled|labelled|labels|lable|lables|annotate|annotation|mark the parts|identify the parts)\b/i.test(prompt);
   const avoidBlur = !/\b(blur|blurry|soft focus|motion blur)\b/i.test(prompt);
   const quality = avoidBlur ? "Sharp focus, crisp fine detail, clean edges, high resolution, no blur or haze. " : "";
   if (!anatomyRequest && !wantsLabels) return `${quality}${prompt}`;
@@ -43,7 +43,7 @@ async function tryGeminiImage(prompt: string): Promise<{ url: string; provider: 
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(45000),
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: `Generate an image: ${prompt}` }] }],
         generationConfig: {
@@ -125,7 +125,10 @@ export async function POST(req: NextRequest) {
 
     const { prompt, aspectRatio = "4:3" } = parsed.data;
     const generationPrompt = makeGenerationPrompt(prompt);
-    const annotated = /\b(heart|cardiac|label|labeled|labelled|annotate|annotation|mark the parts|identify the parts)\b/i.test(prompt);
+    const annotated = /\b(heart|cardiac|label|labeled|labelled|labels|lable|lables|annotate|annotation|mark the parts|identify the parts)\b/i.test(prompt);
+    const isHeartDiagram =
+      /\b(heart|cardiac)\b/i.test(prompt) &&
+      /\b(diagram|picture|image|illustration|show|draw|provide|give|example|anatomy|structure|label|labeled|labelled|labels|lable|lables|part|parts)\b/i.test(prompt);
     const resolvedAspectRatio = annotated ? "4:3" : aspectRatio;
     const dims = ASPECT_DIMS[resolvedAspectRatio] ?? ASPECT_DIMS["16:9"];
     const title = prompt
@@ -160,9 +163,12 @@ export async function POST(req: NextRequest) {
         provider: liveResult.provider,
         createdAt: new Date().toISOString(),
       };
+      const heartBreakdown = isHeartDiagram
+        ? `\n\n### Labeled Human Heart Anatomy\n- **Right Atrium & Right Ventricle (Blue — Oxygen-Poor Blood):** Receives blood from the **Superior & Inferior Vena Cava**, passes through the **Tricuspid Valve**, and pumps via the **Pulmonary Valve** into the **Pulmonary Arteries** to the lungs.\n- **Left Atrium & Left Ventricle (Red — Oxygen-Rich Blood):** Receives oxygenated blood from the **Pulmonary Veins**, passes through the **Mitral (Bicuspid) Valve**, and pumps via the **Aortic Valve** into the **Aorta** to the body.\n- **Interventricular Septum:** Muscular wall separating the right and left sides.`
+        : "";
       return NextResponse.json({
         artifact,
-        message: `Generated **"${displayTitle}"** using **${liveResult.provider}**. You can download it as PNG, edit it, or animate it into a video!`,
+        message: `Generated **"${displayTitle}"** using **${liveResult.provider}**. You can download it as PNG, edit it, or animate it into a video!${heartBreakdown}`,
       });
     }
 
@@ -184,9 +190,13 @@ export async function POST(req: NextRequest) {
       createdAt: new Date().toISOString(),
     };
 
+    const heartFallbackBreakdown = isHeartDiagram
+      ? `\n\n### Labeled Human Heart Anatomy\n- **Right Atrium & Right Ventricle (Blue — Oxygen-Poor Blood):** Receives blood from the **Superior & Inferior Vena Cava**, passes through the **Tricuspid Valve**, and pumps via the **Pulmonary Valve** into the **Pulmonary Arteries** to the lungs.\n- **Left Atrium & Left Ventricle (Red — Oxygen-Rich Blood):** Receives oxygenated blood from the **Pulmonary Veins**, passes through the **Mitral Valve**, and pumps via the **Aortic Valve** into the **Aorta** to the body.\n- **Interventricular Septum:** Separates the left and right sides of the heart.`
+      : "";
+
     return NextResponse.json({
       artifact,
-      message: `Generated a ${demo.styleTag} artwork preview for **"${displayTitle}"**.`,
+      message: `Generated a ${demo.styleTag} artwork preview for **"${displayTitle}"**.${heartFallbackBreakdown}`,
     });
   } catch (err) {
     return NextResponse.json(

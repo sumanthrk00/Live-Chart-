@@ -10,11 +10,20 @@ interface AboutDialogProps {
 
 export function StarMark({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
-      <path
-        fill="currentColor"
-        d="M24 0Q27 21 48 24Q27 27 24 48Q21 27 0 24Q21 21 24 0"
+    <svg viewBox="0 0 48 48" fill="none" className={className} aria-hidden="true">
+      <circle cx="24" cy="24" r="13.5" stroke="currentColor" strokeWidth="4.2" />
+      <ellipse
+        cx="24"
+        cy="24"
+        rx="20.5"
+        ry="7.5"
+        transform="rotate(-32 24 24)"
+        stroke="currentColor"
+        strokeWidth="3.2"
+        strokeLinecap="round"
+        opacity="0.92"
       />
+      <circle cx="24" cy="24" r="4.5" fill="currentColor" />
     </svg>
   );
 }

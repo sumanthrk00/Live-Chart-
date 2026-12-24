@@ -169,6 +169,7 @@ export interface HistoryItem {
   prompt: string;
   thumbnailUrl?: string;
   mode: "live" | "demo";
+  pinned?: boolean;
   createdAt: string;
   artifact: ChartBotArtifact;
 }

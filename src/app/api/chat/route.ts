@@ -9,6 +9,7 @@ const messageSchema = z.object({
 const requestSchema = z.object({
   message: z.string().min(1),
   history: z.array(messageSchema).max(20).optional(),
+  stream: z.boolean().optional(),
   attachments: z.array(z.object({
     name: z.string().max(180),
     type: z.enum(["image", "pdf"]),
@@ -51,6 +52,92 @@ interface ProviderAttemptError {
   provider: string;
   status: number;
   detail: string;
+}
+
+async function tryGeminiStream(
+  message: string,
+  history: { role: "user" | "assistant"; content: string }[],
+  errors: ProviderAttemptError[],
+  attachments: ChatAttachment[] = [],
+  onDelta: (chunk: string) => void
+): Promise<ChatResult | null> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+
+  const model = process.env.GEMINI_TEXT_MODEL?.trim() || "gemini-3.5-flash-lite";
+  const attachmentParts = attachments.flatMap((attachment) => {
+    const match = attachment.dataUrl.match(/^data:([^;,]+);base64,(.+)$/);
+    if (!match) return [];
+    return [
+      { text: `Attached ${attachment.type === "pdf" ? "PDF document" : "image"}: ${attachment.name}` },
+      { inlineData: { mimeType: match[1] || attachment.mimeType, data: match[2] } },
+    ];
+  });
+  const contents = [
+    ...history.slice(-10).map((h) => ({
+      role: h.role === "assistant" ? "model" : "user",
+      parts: [{ text: h.content }],
+    })),
+    { role: "user", parts: [{ text: message }, ...attachmentParts] },
+  ];
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(25000),
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents,
+        generationConfig: { temperature: 0.6 },
+      }),
+    }
+  );
+
+  if (!res.ok || !res.body) {
+    const errBody = await res.json().catch(() => null);
+    errors.push({
+      provider: `Google Gemini (${model})`,
+      status: res.status,
+      detail: errBody?.error?.message || res.statusText,
+    });
+    return null;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let full = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      try {
+        const parsed = JSON.parse(payload);
+        const text = parsed?.candidates?.[0]?.content?.parts
+          ?.map((p: { text?: string }) => p.text || "")
+          .join("");
+        if (text) {
+          full += text;
+          onDelta(text);
+        }
+      } catch {
+        // ignore partial JSON chunks
+      }
+    }
+  }
+
+  if (!full.trim()) return null;
+  return { reply: full.trim(), provider: `Google Gemini (${model})`, mode: "live" };
 }
 
 async function tryGemini(
@@ -110,6 +197,97 @@ async function tryGemini(
 
   if (!reply) return null;
   return { reply, provider: `Google Gemini (${model})`, mode: "live" };
+}
+
+async function tryOpenAiCompatibleStream(
+  options: {
+    url: string;
+    apiKey?: string;
+    model: string;
+    providerLabel: string;
+    extraHeaders?: Record<string, string>;
+    message: string;
+    history: { role: "user" | "assistant"; content: string }[];
+    attachments?: ChatAttachment[];
+  },
+  errors: ProviderAttemptError[],
+  onDelta: (chunk: string) => void
+): Promise<ChatResult | null> {
+  const key = options.apiKey?.trim();
+  if (!key) return null;
+
+  const imageParts = (options.attachments ?? [])
+    .filter((attachment) => attachment.type === "image")
+    .map((attachment) => ({
+      type: "image_url",
+      image_url: { url: attachment.dataUrl, detail: "auto" },
+    }));
+  const messages = [
+    { role: "system", content: SYSTEM_PROMPT },
+    ...options.history.slice(-10).map((h) => ({ role: h.role, content: h.content })),
+    {
+      role: "user",
+      content: imageParts.length ? [{ type: "text", text: options.message }, ...imageParts] : options.message,
+    },
+  ];
+
+  const res = await fetch(options.url, {
+    method: "POST",
+    signal: AbortSignal.timeout(25000),
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+      ...(options.extraHeaders ?? {}),
+    },
+    body: JSON.stringify({
+      model: options.model,
+      messages,
+      temperature: 0.6,
+      stream: true,
+    }),
+  });
+
+  if (!res.ok || !res.body) {
+    const errBody = await res.json().catch(() => null);
+    errors.push({
+      provider: options.providerLabel,
+      status: res.status,
+      detail: errBody?.error?.message || res.statusText,
+    });
+    return null;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let full = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      try {
+        const parsed = JSON.parse(payload);
+        const text = parsed?.choices?.[0]?.delta?.content;
+        if (typeof text === "string" && text.length > 0) {
+          full += text;
+          onDelta(text);
+        }
+      } catch {
+        // ignore partial JSON chunks
+      }
+    }
+  }
+
+  if (!full.trim()) return null;
+  return { reply: full.trim(), provider: options.providerLabel, mode: "live" };
 }
 
 async function tryOpenAiCompatible(
@@ -618,13 +796,176 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { message, history = [], attachments = [] } = parsed.data;
+    const { message, history = [], attachments = [], stream = false } = parsed.data;
+    const hasPdf = attachments.some((attachment) => attachment.type === "pdf");
+
+    if (stream) {
+      const encoder = new TextEncoder();
+      const readable = new ReadableStream({
+        async start(controller) {
+          const sendEvent = (payload: Record<string, unknown>) => {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+          };
+
+          const streamErrors: ProviderAttemptError[] = [];
+          const streamAttempts: (() => Promise<ChatResult | null>)[] = [
+            () => {
+              let sentMeta = false;
+              const model = process.env.GEMINI_TEXT_MODEL?.trim() || "gemini-3.5-flash-lite";
+              return tryGeminiStream(message, history, streamErrors, attachments, (chunk) => {
+                if (!sentMeta) {
+                  sentMeta = true;
+                  sendEvent({ type: "meta", mode: "live", provider: `Google Gemini (${model})` });
+                }
+                sendEvent({ type: "delta", text: chunk });
+              });
+            },
+            ...(hasPdf
+              ? []
+              : [
+                  () => {
+                    let sentMeta = false;
+                    const model = process.env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile";
+                    const label = `Groq (${model})`;
+                    return tryOpenAiCompatibleStream(
+                      {
+                        url: "https://api.groq.com/openai/v1/chat/completions",
+                        apiKey: process.env.GROQ_API_KEY,
+                        model,
+                        providerLabel: label,
+                        message,
+                        history,
+                        attachments,
+                      },
+                      streamErrors,
+                      (chunk) => {
+                        if (!sentMeta) {
+                          sentMeta = true;
+                          sendEvent({ type: "meta", mode: "live", provider: label });
+                        }
+                        sendEvent({ type: "delta", text: chunk });
+                      }
+                    );
+                  },
+                  () => {
+                    let sentMeta = false;
+                    const model =
+                      process.env.OPENROUTER_MODEL?.trim() ||
+                      "meta-llama/llama-3.3-70b-instruct:free";
+                    const label = `OpenRouter (${model})`;
+                    return tryOpenAiCompatibleStream(
+                      {
+                        url: "https://openrouter.ai/api/v1/chat/completions",
+                        apiKey: process.env.OPENROUTER_API_KEY,
+                        model,
+                        providerLabel: label,
+                        extraHeaders: { "X-Title": "Orbyntra" },
+                        message,
+                        history,
+                        attachments,
+                      },
+                      streamErrors,
+                      (chunk) => {
+                        if (!sentMeta) {
+                          sentMeta = true;
+                          sendEvent({ type: "meta", mode: "live", provider: label });
+                        }
+                        sendEvent({ type: "delta", text: chunk });
+                      }
+                    );
+                  },
+                  () => {
+                    let sentMeta = false;
+                    const model = process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
+                    const label = `OpenAI (${model})`;
+                    return tryOpenAiCompatibleStream(
+                      {
+                        url: "https://api.openai.com/v1/chat/completions",
+                        apiKey: process.env.OPENAI_API_KEY,
+                        model,
+                        providerLabel: label,
+                        message,
+                        history,
+                        attachments,
+                      },
+                      streamErrors,
+                      (chunk) => {
+                        if (!sentMeta) {
+                          sentMeta = true;
+                          sendEvent({ type: "meta", mode: "live", provider: label });
+                        }
+                        sendEvent({ type: "delta", text: chunk });
+                      }
+                    );
+                  },
+                ]),
+          ];
+
+          for (const attempt of streamAttempts) {
+            try {
+              const result = await attempt();
+              if (result) {
+                const normalized = normalizeAssistantDiagrams(result.reply);
+                sendEvent({
+                  type: "done",
+                  mode: result.mode,
+                  provider: result.provider,
+                  reply: normalized,
+                });
+                controller.close();
+                return;
+              }
+            } catch (err) {
+              streamErrors.push({
+                provider: "Configured AI Provider",
+                status: 0,
+                detail: err instanceof Error ? err.message : "Network error",
+              });
+            }
+          }
+
+          let fallback: ChatResult;
+          if (attachments.length > 0) {
+            const attachmentNames = attachments.map((a) => a.name).join(", ");
+            fallback = {
+              mode: "demo",
+              provider: "Attachment Reader",
+              reply: `I received ${attachmentNames}, but no configured AI provider could read ${hasPdf ? "PDF documents" : "the attached image"}. Check your multimodal AI provider connection${hasPdf ? " (PDF reading requires Gemini)" : ""}, then try again. The file is attached and ready to retry.`,
+            };
+          } else {
+            fallback = await buildSmartFallbackReply(message, streamErrors);
+          }
+
+          sendEvent({ type: "meta", mode: fallback.mode, provider: fallback.provider });
+          const tokens = fallback.reply.match(/\S+\s*/g) ?? [fallback.reply];
+          for (let i = 0; i < tokens.length; i += 3) {
+            sendEvent({ type: "delta", text: tokens.slice(i, i + 3).join("") });
+            await new Promise((r) => setTimeout(r, 12));
+          }
+          sendEvent({
+            type: "done",
+            mode: fallback.mode,
+            provider: fallback.provider,
+            reply: fallback.reply,
+          });
+          controller.close();
+        },
+      });
+
+      return new Response(readable, {
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+        },
+      });
+    }
 
     // 1. Try whichever live LLM API key is configured server-side, in priority order
     const errors: ProviderAttemptError[] = [];
     const attempts: (() => Promise<ChatResult | null>)[] = [
       () => tryGemini(message, history, errors, attachments),
-      ...(attachments.some((attachment) => attachment.type === "pdf") ? [] : [
+      ...(hasPdf ? [] : [
       () =>
         tryOpenAiCompatible(
           {

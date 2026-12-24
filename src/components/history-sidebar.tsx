@@ -11,6 +11,7 @@ import {
   X,
   MessageSquare,
   History,
+  Pin,
 } from "lucide-react";
 import type { GenerationKind, HistoryItem, StudioKind } from "@/types/chartbot";
 import { cn, formatRelativeTime } from "@/lib/utils";
@@ -22,11 +23,13 @@ interface HistorySidebarProps {
   onClose: () => void;
   onSelect: (item: HistoryItem) => void;
   onDelete: (id: string) => void;
+  onTogglePin?: (id: string) => void;
   onClearAll: () => void;
 }
 
-const FILTERS: { id: StudioKind | "all"; label: string }[] = [
+const FILTERS: { id: StudioKind | "all" | "pinned"; label: string }[] = [
   { id: "all", label: "All" },
+  { id: "pinned", label: "Pinned" },
   { id: "chart", label: "Charts" },
   { id: "image", label: "Images" },
   { id: "edit", label: "Edits" },
@@ -51,20 +54,24 @@ export function HistorySidebar({
   onClose,
   onSelect,
   onDelete,
+  onTogglePin,
   onClearAll,
 }: HistorySidebarProps) {
-  const [filter, setFilter] = useState<StudioKind | "all">("all");
+  const [filter, setFilter] = useState<StudioKind | "all" | "pinned">("all");
   const [query, setQuery] = useState("");
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return items.filter((item) => {
-      if (filter !== "all" && item.kind !== filter) return false;
-      if (q && !item.title.toLowerCase().includes(q) && !item.prompt.toLowerCase().includes(q)) {
-        return false;
-      }
-      return true;
-    });
+    return items
+      .filter((item) => {
+        if (filter === "pinned" && !item.pinned) return false;
+        if (filter !== "all" && filter !== "pinned" && item.kind !== filter) return false;
+        if (q && !item.title.toLowerCase().includes(q) && !item.prompt.toLowerCase().includes(q)) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
   }, [items, filter, query]);
 
   if (!open) return null;
@@ -190,16 +197,35 @@ export function HistorySidebar({
                     </p>
                   </div>
 
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDelete(item.id);
-                    }}
-                    title="Delete"
-                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-background text-muted-foreground hover:text-destructive transition-all"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    {onTogglePin && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onTogglePin(item.id);
+                        }}
+                        title={item.pinned ? "Unpin" : "Pin to top"}
+                        className={cn(
+                          "p-1.5 rounded-lg hover:bg-background transition-all",
+                          item.pinned
+                            ? "text-amber-500 opacity-100"
+                            : "opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <Pin className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDelete(item.id);
+                      }}
+                      title="Delete"
+                      className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-background text-muted-foreground hover:text-destructive transition-all"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               );
             })

@@ -25,6 +25,11 @@ import {
   Upload,
   Scissors,
   MessageSquare,
+  Square,
+  RefreshCw,
+  Volume2,
+  VolumeX,
+  Download,
 } from "lucide-react";
 import type { Attachment, ChartBotArtifact, ChartDatum, ChatMessage, GenerationKind } from "@/types/chartbot";
 import { cn, formatBytes, uid } from "@/lib/utils";
@@ -41,6 +46,9 @@ interface ChatPanelProps {
   onRemoveAttachment: (id: string) => void;
   isLoading: boolean;
   onSend: (prompt: string) => void;
+  onStop?: () => void;
+  onRegenerate?: (assistantMsgId: string) => void;
+  onExportChat?: () => void;
   onSelectArtifact: (artifact: ChartBotArtifact) => void;
   onQuickExample: (kind: "chart" | "image" | "edit" | "video") => void;
   onQuickOpenAttachment: (att: Attachment) => void;
@@ -123,6 +131,88 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
   return parts;
 }
 
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // ignore
+    }
+  };
+
+  return (
+    <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
+      <div className="flex items-center justify-between px-3.5 py-1.5 border-b border-border/80 bg-muted/40 text-[11px] text-muted-foreground">
+        <span className="font-mono uppercase tracking-wider">{lang || "code"}</span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 hover:bg-muted hover:text-foreground transition-colors"
+        >
+          {copied ? (
+            <>
+              <Check className="w-3 h-3 text-emerald-500" />
+              <span className="text-emerald-500 font-medium">Copied</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3 h-3" />
+              <span>Copy</span>
+            </>
+          )}
+        </button>
+      </div>
+      <pre className="p-3.5 text-[13px] font-mono overflow-x-auto text-foreground leading-relaxed">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+function renderMarkdownTable(tableLines: string[], keyBase: number): React.ReactNode {
+  const parseRow = (line: string) =>
+    line
+      .trim()
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split("|")
+      .map((cell) => cell.trim());
+
+  const headers = parseRow(tableLines[0] || "");
+  const bodyRows = tableLines.slice(2).map(parseRow);
+
+  return (
+    <div key={`tbl-${keyBase}`} className="overflow-x-auto rounded-xl border border-border bg-card my-2">
+      <table className="w-full text-xs border-collapse">
+        <thead className="bg-muted/45 text-muted-foreground">
+          <tr>
+            {headers.map((h, i) => (
+              <th key={i} className="text-left px-3 py-2 font-semibold border-b border-border">
+                {renderInlineMarkdown(h)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border/70">
+          {bodyRows.map((row, rIdx) => (
+            <tr key={rIdx} className="hover:bg-muted/20">
+              {headers.map((_, cIdx) => (
+                <td key={cIdx} className="px-3 py-2 text-foreground/90">
+                  {renderInlineMarkdown(row[cIdx] ?? "")}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function FormattedMessage({ content }: { content: string }) {
   const segments = content.split(/(```[\s\S]*?```)/g);
   return (
@@ -135,30 +225,93 @@ function FormattedMessage({ content }: { content: string }) {
           if (lang === "mermaid" && inner) {
             return <DiagramBlock key={sIdx} chart={inner} />;
           }
-          return (
-            <pre
-              key={sIdx}
-              className="rounded-2xl bg-card border border-border p-4 text-[13px] font-mono overflow-x-auto text-foreground"
-            >
-              <code>{inner}</code>
-            </pre>
-          );
+          return <CodeBlock key={sIdx} lang={lang} code={inner} />;
         }
+
         const lines = seg.split("\n");
+        const blocks: React.ReactNode[] = [];
+        let i = 0;
+
+        while (i < lines.length) {
+          const line = lines[i];
+          const trimmed = line.trim();
+
+          if (!trimmed) {
+            blocks.push(<div key={`${sIdx}-${i}`} className="h-1" />);
+            i += 1;
+            continue;
+          }
+
+          // Markdown table detection
+          if (
+            trimmed.startsWith("|") &&
+            i + 1 < lines.length &&
+            /^\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1].trim())
+          ) {
+            const tableLines: string[] = [lines[i], lines[i + 1]];
+            let j = i + 2;
+            while (j < lines.length && lines[j].trim().startsWith("|")) {
+              tableLines.push(lines[j]);
+              j += 1;
+            }
+            blocks.push(renderMarkdownTable(tableLines, i));
+            i = j;
+            continue;
+          }
+
+          if (/^###\s+/.test(trimmed)) {
+            blocks.push(
+              <h4 key={`${sIdx}-${i}`} className="text-[14px] font-semibold text-foreground pt-1">
+                {renderInlineMarkdown(trimmed.replace(/^###\s+/, ""))}
+              </h4>
+            );
+          } else if (/^##\s+/.test(trimmed)) {
+            blocks.push(
+              <h3 key={`${sIdx}-${i}`} className="text-[15.5px] font-bold text-foreground pt-1.5">
+                {renderInlineMarkdown(trimmed.replace(/^##\s+/, ""))}
+              </h3>
+            );
+          } else if (/^#\s+/.test(trimmed)) {
+            blocks.push(
+              <h2 key={`${sIdx}-${i}`} className="text-[17px] font-bold text-foreground pt-1.5">
+                {renderInlineMarkdown(trimmed.replace(/^#\s+/, ""))}
+              </h2>
+            );
+          } else if (/^>\s+/.test(trimmed)) {
+            blocks.push(
+              <blockquote
+                key={`${sIdx}-${i}`}
+                className="border-l-2 border-primary/50 pl-3 py-0.5 text-muted-foreground italic"
+              >
+                {renderInlineMarkdown(trimmed.replace(/^>\s+/, ""))}
+              </blockquote>
+            );
+          } else if (/^\d+\.\s+/.test(trimmed)) {
+            const numMatch = trimmed.match(/^(\d+\.)\s+(.*)$/);
+            blocks.push(
+              <div key={`${sIdx}-${i}`} className="flex gap-2.5 pl-1">
+                <span className="text-primary font-semibold font-mono text-[13px] min-w-[18px]">
+                  {numMatch?.[1]}
+                </span>
+                <span>{renderInlineMarkdown(numMatch?.[2] ?? trimmed)}</span>
+              </div>
+            );
+          } else if (/^[-•*]\s+/.test(trimmed)) {
+            blocks.push(
+              <div key={`${sIdx}-${i}`} className="flex gap-2.5 pl-1">
+                <span className="text-primary font-bold">•</span>
+                <span>{renderInlineMarkdown(trimmed.replace(/^[-•*]\s+/, ""))}</span>
+              </div>
+            );
+          } else {
+            blocks.push(<p key={`${sIdx}-${i}`}>{renderInlineMarkdown(line)}</p>);
+          }
+          i += 1;
+        }
+
         return (
           <div key={sIdx} className="space-y-1.5">
-            {lines.map((line, lIdx) => {
-              if (!line.trim()) return <div key={lIdx} className="h-1" />;
-              if (/^[-•]\s+/.test(line.trim())) {
-                return (
-                  <div key={lIdx} className="flex gap-2.5 pl-1">
-                    <span className="text-primary font-bold">•</span>
-                    <span>{renderInlineMarkdown(line.trim().replace(/^[-•]\s+/, ""))}</span>
-                  </div>
-                );
-              }
-              return <p key={lIdx}>{renderInlineMarkdown(line)}</p>;
-            })}
+            {blocks}
           </div>
         );
       })}
@@ -175,6 +328,9 @@ export function ChatPanel({
   onRemoveAttachment,
   isLoading,
   onSend,
+  onStop,
+  onRegenerate,
+  onExportChat,
   onSelectArtifact,
   onQuickExample,
   onQuickOpenAttachment,
@@ -185,12 +341,17 @@ export function ChatPanel({
   const [dragging, setDragging] = useState(false);
   const [editingPromptId, setEditingPromptId] = useState<string | null>(null);
   const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [voiceListening, setVoiceListening] = useState(false);
   const [voiceStarting, setVoiceStarting] = useState(false);
+  const [voiceAutoSpeak, setVoiceAutoSpeak] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const speechRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const voiceBaseInputRef = useRef("");
+  const voiceLatestTextRef = useRef("");
+  const lastSpokenIdRef = useRef<string | null>(null);
 
   const isEmpty = messages.length === 0;
 
@@ -203,7 +364,56 @@ export function ChatPanel({
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, isLoading]);
 
-  useEffect(() => () => speechRecognitionRef.current?.stop(), []);
+  useEffect(
+    () => () => {
+      speechRecognitionRef.current?.stop();
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    },
+    []
+  );
+
+  const toggleSpeak = (msgId: string, text: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      onNotify("Text-to-speech is not supported in this browser.", "error");
+      return;
+    }
+    if (speakingMsgId === msgId) {
+      window.speechSynthesis.cancel();
+      setSpeakingMsgId(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const clean = text.replace(/```[\s\S]*?```/g, "code block").replace(/[*_`>#]/g, "");
+    const utterance = new SpeechSynthesisUtterance(clean);
+    utterance.onend = () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+    utterance.onerror = () => setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+    setSpeakingMsgId(msgId);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  useEffect(() => {
+    if (!voiceAutoSpeak || isLoading || messages.length === 0) return;
+    const last = messages[messages.length - 1];
+    if (
+      last.role === "assistant" &&
+      last.status === "done" &&
+      last.content &&
+      last.id !== lastSpokenIdRef.current
+    ) {
+      lastSpokenIdRef.current = last.id;
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const clean = last.content.replace(/```[\s\S]*?```/g, "code block").replace(/[*_`>#]/g, "");
+        const utterance = new SpeechSynthesisUtterance(clean);
+        utterance.onend = () => setSpeakingMsgId((cur) => (cur === last.id ? null : cur));
+        utterance.onerror = () => setSpeakingMsgId((cur) => (cur === last.id ? null : cur));
+        setSpeakingMsgId(last.id);
+        window.speechSynthesis.speak(utterance);
+      }
+    }
+  }, [voiceAutoSpeak, isLoading, messages]);
 
   const copyPrompt = async (id: string, prompt: string) => {
     try {
@@ -215,16 +425,20 @@ export function ChatPanel({
     }
   };
 
-  const toggleVoiceNote = async () => {
+  const toggleVoiceNote = () => {
     if (speechRecognitionRef.current) {
       speechRecognitionRef.current.stop();
       speechRecognitionRef.current = null;
       setVoiceListening(false);
+      setVoiceStarting(false);
       return;
     }
 
     if (!window.isSecureContext) {
-      onNotify("Voice notes need a secure page. Open the app on HTTPS or localhost, then try again.", "error");
+      onNotify(
+        "Voice assistant requires a secure origin (HTTPS or http://localhost:3000). It is blocked on plain HTTP LAN IPs.",
+        "error"
+      );
       return;
     }
 
@@ -234,66 +448,67 @@ export function ChatPanel({
     };
     const SpeechRecognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      onNotify("Voice notes are not supported in this browser. You can still type your prompt.", "error");
-      return;
-    }
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      onNotify("This browser cannot access a microphone. Try a current version of Chrome or Edge.", "error");
+      onNotify("Voice input is not supported in this browser. Try Chrome or Edge.", "error");
       return;
     }
 
     setVoiceStarting(true);
-    try {
-      const permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      permissionStream.getTracks().forEach((track) => track.stop());
-    } catch (error) {
-      setVoiceStarting(false);
-      const name = error instanceof DOMException ? error.name : "";
-      if (name === "NotAllowedError" || name === "SecurityError") {
-        onNotify("Microphone access is blocked. Allow it in the site permissions beside the address bar, then try Voice note again.", "error");
-      } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
-        onNotify("No microphone was found. Connect or enable a microphone, then try again.", "error");
-      } else {
-        onNotify("Could not access the microphone. Check the device connection and browser permissions.", "error");
-      }
-      return;
-    }
+    voiceBaseInputRef.current = input.trim();
+    voiceLatestTextRef.current = input.trim();
 
     const recognition = new SpeechRecognition();
     recognition.lang = navigator.language || "en-US";
     recognition.continuous = true;
-    recognition.interimResults = false;
+    recognition.interimResults = true;
+
     recognition.onresult = (event) => {
-      const phrases: string[] = [];
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        if (event.results[i].isFinal) phrases.push(event.results[i][0].transcript.trim());
+      const finals: string[] = [];
+      const interims: string[] = [];
+      for (let i = 0; i < event.results.length; i += 1) {
+        const transcript = event.results[i][0].transcript.trim();
+        if (!transcript) continue;
+        if (event.results[i].isFinal) finals.push(transcript);
+        else interims.push(transcript);
       }
-      const transcript = phrases.filter(Boolean).join(" ");
-      if (transcript) {
-        setInput((current) => `${current}${current && !/\s$/.test(current) ? " " : ""}${transcript}`);
-      }
+      const spoken = [...finals, ...interims].join(" ").trim();
+      const base = voiceBaseInputRef.current;
+      const combined = base ? (spoken ? `${base} ${spoken}` : base) : spoken;
+      voiceLatestTextRef.current = combined;
+      setInput(combined);
     };
+
     recognition.onerror = (event) => {
       speechRecognitionRef.current = null;
       setVoiceListening(false);
       setVoiceStarting(false);
-      const messages: Record<string, string> = {
-        "not-allowed": "Microphone access is blocked. Allow it in the site permissions beside the address bar, then try again.",
-        "service-not-allowed": "The browser's speech service is blocked. Try Chrome or Edge and allow microphone access for this site.",
-        "audio-capture": "No microphone is available. Connect or enable a microphone, then try again.",
+      const errMessages: Record<string, string> = {
+        "not-allowed": "Microphone access is blocked. Allow it in the browser address bar permissions, then try again.",
+        "service-not-allowed": "The browser speech service is blocked. Try Chrome or Edge on localhost or HTTPS.",
+        "audio-capture": "No microphone was detected. Connect or enable a microphone, then try again.",
         network: "Speech recognition could not reach its service. Check your internet connection and try again.",
-        "no-speech": "No speech was detected. Press Voice note and speak clearly, then stop when you are done.",
+        "no-speech": "No speech was detected. Click Voice and speak clearly.",
       };
       if (event.error !== "aborted") {
-        onNotify(messages[event.error] || `Voice input stopped (${event.error}). Check microphone permissions and try again.`, "error");
+        onNotify(
+          errMessages[event.error] || `Voice input stopped (${event.error}). Check microphone permissions and try again.`,
+          "error"
+        );
       }
     };
+
     recognition.onend = () => {
       speechRecognitionRef.current = null;
       setVoiceListening(false);
       setVoiceStarting(false);
+      if (voiceAutoSpeak && voiceLatestTextRef.current.trim() && !isLoading) {
+        const textToSend = voiceLatestTextRef.current.trim();
+        voiceLatestTextRef.current = "";
+        voiceBaseInputRef.current = "";
+        setInput("");
+        onSend(textToSend);
+      }
     };
+
     speechRecognitionRef.current = recognition;
     try {
       recognition.start();
@@ -565,7 +780,31 @@ export function ChatPanel({
               )}
             >
               {voiceListening ? <MicOff className="h-3.5 w-3.5 animate-pulse" /> : <Mic className="h-3.5 w-3.5" />}
-              <span className="text-[12px] font-medium">{voiceStarting ? "Allow mic…" : voiceListening ? "Stop voice" : "Voice note"}</span>
+              <span className="text-[12px] font-medium">{voiceStarting ? "Starting…" : voiceListening ? "Stop voice" : "Voice"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !voiceAutoSpeak;
+                setVoiceAutoSpeak(next);
+                if (!next && typeof window !== "undefined" && "speechSynthesis" in window) {
+                  window.speechSynthesis.cancel();
+                  setSpeakingMsgId(null);
+                }
+              }}
+              aria-pressed={voiceAutoSpeak}
+              title={voiceAutoSpeak ? "Voice Assistant: auto-send & read replies aloud (On)" : "Enable Voice Assistant (auto-send & read replies aloud)"}
+              className={cn(
+                "flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors",
+                voiceAutoSpeak
+                  ? "bg-primary/12 text-primary font-semibold"
+                  : "hover:bg-muted hover:text-foreground"
+              )}
+            >
+              {voiceAutoSpeak ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+              <span className="text-[11px] font-medium hidden sm:inline">
+                {voiceAutoSpeak ? "Auto-speak On" : "Auto-speak"}
+              </span>
             </button>
             {mode !== "auto" && (
               <button
@@ -578,20 +817,43 @@ export function ChatPanel({
                 <X className="w-3 h-3" />
               </button>
             )}
+            {!isEmpty && onExportChat && (
+              <button
+                type="button"
+                onClick={onExportChat}
+                title="Export conversation as Markdown"
+                className="flex items-center gap-1.5 rounded-full px-2.5 py-1 hover:bg-muted hover:text-foreground transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span className="text-[12px] font-medium hidden sm:inline">Export</span>
+              </button>
+            )}
           </div>
 
-          <button
-            type="submit"
-            disabled={isLoading || (!input.trim() && attachments.length === 0)}
-            aria-label="Send message"
-            className="w-9 h-9 rounded-full brand-gradient hover:opacity-92 disabled:opacity-35 text-white flex items-center justify-center transition-all shadow-md active:scale-95"
-          >
-            {isLoading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <ArrowUp className="w-4 h-4" />
-            )}
-          </button>
+          {isLoading && onStop ? (
+            <button
+              type="button"
+              onClick={onStop}
+              aria-label="Stop generating"
+              title="Stop generating"
+              className="w-9 h-9 rounded-full bg-destructive/15 border border-destructive/40 hover:bg-destructive/25 text-destructive flex items-center justify-center transition-all shadow-sm active:scale-95"
+            >
+              <Square className="w-3.5 h-3.5 fill-current" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={isLoading || (!input.trim() && attachments.length === 0)}
+              aria-label="Send message"
+              className="w-9 h-9 rounded-full brand-gradient hover:opacity-92 disabled:opacity-35 text-white flex items-center justify-center transition-all shadow-md active:scale-95"
+            >
+              {isLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <ArrowUp className="w-4 h-4" />
+              )}
+            </button>
+          )}
         </div>
         <p className="mt-2 px-1 text-[10px] leading-relaxed text-muted-foreground">
           Accepts PDF · PNG/JPG/WebP/GIF · CSV/XLS/XLSX · MP4/WebM/MOV · up to 8 MB each.
@@ -872,12 +1134,68 @@ export function ChatPanel({
                             </div>
                           )}
 
-                          {msg.replyProvider && !msg.artifact && (
-                            <p className="text-[11px] text-muted-foreground/75 flex items-center gap-1.5">
-                              <Sparkles className="w-3 h-3 text-primary/70" />
-                              {msg.replyProvider}
-                            </p>
-                          )}
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => copyPrompt(msg.id, msg.content)}
+                                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                                title="Copy response"
+                              >
+                                {copiedPromptId === msg.id ? (
+                                  <>
+                                    <Check className="w-3 h-3 text-emerald-500" />
+                                    <span className="text-emerald-500">Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3" />
+                                    <span>Copy</span>
+                                  </>
+                                )}
+                              </button>
+                              {onRegenerate && !isLoading && (
+                                <button
+                                  type="button"
+                                  onClick={() => onRegenerate(msg.id)}
+                                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                                  title="Regenerate response"
+                                >
+                                  <RefreshCw className="w-3 h-3" />
+                                  <span>Regenerate</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => toggleSpeak(msg.id, msg.content)}
+                                className={cn(
+                                  "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors",
+                                  speakingMsgId === msg.id
+                                    ? "bg-primary/10 text-primary"
+                                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                                )}
+                                title={speakingMsgId === msg.id ? "Stop reading" : "Read aloud"}
+                              >
+                                {speakingMsgId === msg.id ? (
+                                  <>
+                                    <VolumeX className="w-3 h-3" />
+                                    <span>Stop</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Volume2 className="w-3 h-3" />
+                                    <span>Listen</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                            {msg.replyProvider && !msg.artifact && (
+                              <p className="text-[11px] text-muted-foreground/75 flex items-center gap-1.5">
+                                <Sparkles className="w-3 h-3 text-primary/70" />
+                                {msg.replyProvider}
+                              </p>
+                            )}
+                          </div>
                         </div>
                       )}
                     </div>

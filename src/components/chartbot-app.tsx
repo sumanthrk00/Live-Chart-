@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTheme } from "next-themes";
 import {
   BarChart3,
@@ -42,6 +42,7 @@ import { HistorySidebar } from "@/components/history-sidebar";
 import { ChatPanel } from "@/components/chat-panel";
 import { PreviewPanel } from "@/components/preview-panel";
 import { AboutDialog, StarMark } from "@/components/about-dialog";
+import { CommandPalette } from "@/components/command-palette";
 
 interface Toast {
   id: string;
@@ -68,6 +69,8 @@ export function ChartBotApp() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
@@ -95,6 +98,17 @@ export function ChartBotApp() {
         setActiveArtifact(savedHistory[0].artifact);
       }
     });
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   useEffect(() => {
@@ -207,13 +221,19 @@ export function ChartBotApp() {
       else setStudioOpen(false);
 
       try {
+        abortControllerRef.current?.abort();
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+
         if (intent === "chat") {
           const res = await fetch("/api/chat", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
             body: JSON.stringify({
               message: prompt,
               history: historySnapshot,
+              stream: true,
               attachments: usedAttachments
                 .filter((att) => (att.type === "image" || att.type === "pdf") && att.dataUrl)
                 .map((att) => ({
@@ -224,8 +244,78 @@ export function ChartBotApp() {
                 })),
             }),
           });
+
+          const contentType = res.headers.get("content-type") || "";
+          if (!res.ok) {
+            const data = await res.json().catch(() => null);
+            throw new Error(data?.error || "Could not answer your question.");
+          }
+
+          if (contentType.includes("text/event-stream") && res.body) {
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = "";
+            let accumulated = "";
+            let replyMode: "live" | "demo" | undefined;
+            let replyProvider: string | undefined;
+
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+              const events = buffer.split("\n\n");
+              buffer = events.pop() ?? "";
+
+              for (const rawEvent of events) {
+                const dataLine = rawEvent
+                  .split("\n")
+                  .find((l) => l.startsWith("data:"));
+                if (!dataLine) continue;
+                try {
+                  const evt = JSON.parse(dataLine.slice(5).trim());
+                  if (evt.type === "meta") {
+                    replyMode = evt.mode;
+                    replyProvider = evt.provider;
+                  } else if (evt.type === "delta" && typeof evt.text === "string") {
+                    accumulated += evt.text;
+                    setMessages((prev) =>
+                      prev.map((m) =>
+                        m.id === assistantMsgId
+                          ? {
+                              ...m,
+                              content: accumulated,
+                              replyMode,
+                              replyProvider,
+                              status: "done",
+                            }
+                          : m
+                      )
+                    );
+                  } else if (evt.type === "done") {
+                    const finalReply = typeof evt.reply === "string" ? evt.reply : accumulated;
+                    setMessages((prev) =>
+                      prev.map((m) =>
+                        m.id === assistantMsgId
+                          ? {
+                              ...m,
+                              content: finalReply,
+                              replyMode: evt.mode ?? replyMode,
+                              replyProvider: evt.provider ?? replyProvider,
+                              status: "done",
+                            }
+                          : m
+                      )
+                    );
+                  }
+                } catch {
+                  // ignore malformed SSE chunk
+                }
+              }
+            }
+            return;
+          }
+
           const data = await res.json();
-          if (!res.ok) throw new Error(data.error || "Could not answer your question.");
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantMsgId
@@ -443,6 +533,20 @@ export function ChartBotApp() {
           )
         );
       } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId
+                ? {
+                    ...m,
+                    content: m.content && m.status === "done" ? m.content : "Generation stopped.",
+                    status: "done",
+                  }
+                : m
+            )
+          );
+          return;
+        }
         const message = err instanceof Error ? err.message : "Something went wrong.";
         setMessages((prev) =>
           prev.map((m) =>
@@ -453,6 +557,7 @@ export function ChartBotApp() {
         );
         notify(message, "error");
       } finally {
+        abortControllerRef.current = null;
         setLoadingKind(null);
       }
     },
@@ -588,6 +693,53 @@ export function ChartBotApp() {
     }
   };
 
+  const handleStop = useCallback(() => {
+    abortControllerRef.current?.abort();
+  }, []);
+
+  const handleRegenerate = useCallback(
+    (assistantMsgId: string) => {
+      if (loadingKind) return;
+      const idx = messages.findIndex((m) => m.id === assistantMsgId);
+      if (idx <= 0) return;
+      const prevUser = [...messages.slice(0, idx)].reverse().find((m) => m.role === "user");
+      if (!prevUser) return;
+      runGeneration(
+        prevUser.content,
+        prevUser.attachments ?? [],
+        prevUser.requestedKind ?? mode
+      );
+    },
+    [loadingKind, messages, mode, runGeneration]
+  );
+
+  const handleExportChat = useCallback(() => {
+    if (messages.length === 0) return;
+    const lines = [
+      `# Orbyntra Conversation`,
+      `Exported: ${new Date().toLocaleString()}`,
+      "",
+      ...messages.map((m) => {
+        const who = m.role === "user" ? "User" : "Orbyntra";
+        return `## ${who}\n\n${m.content}\n`;
+      }),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `orbyntra-chat-${new Date().toISOString().slice(0, 10)}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify("Conversation exported as Markdown.", "success");
+  }, [messages, notify]);
+
+  const handleTogglePin = useCallback((id: string) => {
+    setHistory((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, pinned: !item.pinned } : item))
+    );
+  }, []);
+
   const handleClearAll = async () => {
     await clearAllStoredData();
     setHistory([]);
@@ -699,6 +851,7 @@ export function ChartBotApp() {
           setStudioOpen(true);
         }}
         onDelete={handleDeleteHistory}
+        onTogglePin={handleTogglePin}
         onClearAll={handleClearAll}
       />
 
@@ -717,6 +870,14 @@ export function ChartBotApp() {
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setCommandOpen(true)}
+              title="Open Command Palette (Ctrl+K)"
+              className="hidden sm:flex items-center gap-1.5 rounded-full border border-border bg-card/80 hover:border-primary/50 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <span>Command</span>
+              <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono">Ctrl+K</kbd>
+            </button>
             {(activeArtifact || studioOpen) && (
               <button
                 onClick={() => setStudioOpen((s) => !s)}
@@ -774,6 +935,9 @@ export function ChartBotApp() {
               }
               isLoading={loadingKind !== null}
               onSend={(prompt) => runGeneration(prompt, attachments, mode)}
+              onStop={handleStop}
+              onRegenerate={handleRegenerate}
+              onExportChat={handleExportChat}
               onSelectArtifact={(art) => {
                 setActiveArtifact(art);
                 setStudioOpen(true);
@@ -802,6 +966,28 @@ export function ChartBotApp() {
       </main>
 
       <AboutDialog open={aboutDialogOpen} onClose={() => setAboutDialogOpen(false)} />
+
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        isDark={resolvedTheme === "dark"}
+        hasMessages={messages.length > 0}
+        history={history}
+        onSelectMode={(m) => {
+          setMode(m);
+          if (window.matchMedia("(max-width: 1023px)").matches) setStudioOpen(false);
+        }}
+        onToggleLibrary={() => setLibraryOpen((o) => !o)}
+        onToggleStudio={() => setStudioOpen((s) => !s)}
+        onToggleTheme={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+        onNewChat={handleNewChat}
+        onExportChat={handleExportChat}
+        onOpenAbout={() => setAboutDialogOpen(true)}
+        onSelectHistory={(item) => {
+          setActiveArtifact(item.artifact);
+          setStudioOpen(true);
+        }}
+      />
 
       {toast && (
         <div className="fixed bottom-4 right-4 z-50 animate-rise">

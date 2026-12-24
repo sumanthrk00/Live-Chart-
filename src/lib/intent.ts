@@ -4,7 +4,7 @@ function isExplicitImageRequest(text: string): boolean {
   const asksToCreate = /\b(generate|create|make|draw|paint|render|design|show|provide|give)\b/.test(text);
   const namesVisual = /\b(image|picture|photo|photograph|illustration|artwork|drawing|portrait|visual|logo|poster|wallpaper)\b/.test(text);
   const asksForLabeledDiagram = /\b(diagram|anatomy|illustration)\b/.test(text) &&
-    /\b(label|labeled|labelled|annotate|mark|identify)\b/.test(text);
+    /\b(label|labeled|labelled|labels|lable|lables|annotate|annotated|mark|identify|part|parts)\b/.test(text);
   const shorthandImage = namesVisual && /\b(of|showing|about)\b/.test(text);
   return asksForLabeledDiagram || (asksToCreate && namesVisual) || shorthandImage;
 }
@@ -23,12 +23,22 @@ export function detectIntent(
   const asksAboutAttachment = /\b(what(?:'s| is| does| can you)|describe|explain|read|analy[sz]e|identify|summari[sz]e|tell me|answer|extract|translate|is this|are these|who is|where is|when was|how many|how much|which)\b/i.test(text);
   if (hasPdf || (hasImage && asksAboutAttachment)) return "chat";
 
+  if (explicitMode !== "auto") return explicitMode;
+
+  // Anatomy diagram requests should produce a labeled visual image, never a text-only flowchart/ER diagram.
+  if (
+    !hasImage &&
+    !hasPdf &&
+    /\b(heart|cardiac)\b/.test(text) &&
+    /\b(diagram|picture|image|illustration|show|draw|provide|give|example|anatomy|structure|label|labeled|labelled|labels|lable|lables|part|parts)\b/.test(text)
+  ) {
+    return "image";
+  }
+
   const asksForExplanationWithDiagram = /\b(explain|describe|what is|how (?:does|do|is|are)|tell me|teach me)\b/.test(text) &&
     /\b(diagram|visual|illustration)\b/.test(text);
   if (asksForExplanationWithDiagram) return "chat";
   if (!hasImage && !hasPdf && isExplicitImageRequest(text)) return "image";
-
-  if (explicitMode !== "auto") return explicitMode;
 
   if (hasTabular) return "chart";
   if (hasVideo) return "video";

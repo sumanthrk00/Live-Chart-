@@ -36,6 +36,9 @@ import {
   Sparkles,
   Plus,
   Trash2,
+  Grid3x3,
+  Tag,
+  Palette,
 } from "lucide-react";
 import type { ChartArtifact, ChartType } from "@/types/chartbot";
 import { CHART_PALETTE, computeInsights } from "@/lib/chart-parser";
@@ -58,13 +61,40 @@ const CHART_TYPES: { id: ChartType; label: string; icon: React.ComponentType<{ c
   { id: "scatter", label: "Scatter", icon: ScatterIcon },
 ];
 
+const COLOR_THEMES: { id: string; label: string; colors: string[] }[] = [
+  { id: "default", label: "Indigo", colors: CHART_PALETTE },
+  { id: "emerald", label: "Emerald", colors: ["#10b981", "#14b8a6", "#06b6d4", "#84cc16", "#22c55e"] },
+  { id: "sunset", label: "Sunset", colors: ["#f43f5e", "#f97316", "#f59e0b", "#ec4899", "#fb7185"] },
+  { id: "ocean", label: "Ocean", colors: ["#0ea5e9", "#2563eb", "#6366f1", "#06b6d4", "#38bdf8"] },
+];
+
 export function ChartStudio({ artifact, onUpdate, onNotify }: ChartStudioProps) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
   const [showData, setShowData] = useState(false);
+  const [showGrid, setShowGrid] = useState(true);
+  const [showLegend, setShowLegend] = useState(true);
+  const [paletteId, setPaletteId] = useState("default");
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState<string | null>(null);
+
+  const activePalette = useMemo(
+    () => COLOR_THEMES.find((t) => t.id === paletteId)?.colors ?? CHART_PALETTE,
+    [paletteId]
+  );
+
+  const applyColorTheme = (themeId: string) => {
+    setPaletteId(themeId);
+    const colors = COLOR_THEMES.find((t) => t.id === themeId)?.colors ?? CHART_PALETTE;
+    onUpdate({
+      ...artifact,
+      series: artifact.series.map((s, idx) => ({
+        ...s,
+        color: colors[idx % colors.length],
+      })),
+    });
+  };
 
   const axisColor = isDark ? "#94a3b8" : "#64748b";
   const gridColor = isDark ? "rgba(148,163,184,0.14)" : "rgba(100,116,139,0.18)";
@@ -165,6 +195,30 @@ export function ChartStudio({ artifact, onUpdate, onNotify }: ChartStudioProps) 
 
   const primarySeries = artifact.series[0];
 
+  const kpis = useMemo(() => {
+    if (!primarySeries) return null;
+    const nums = artifact.data
+      .map((r) => Number(r[primarySeries.key]))
+      .filter((n) => Number.isFinite(n));
+    if (nums.length === 0) return null;
+    const total = nums.reduce((a, b) => a + b, 0);
+    const avg = total / nums.length;
+    const max = Math.max(...nums);
+    const min = Math.min(...nums);
+    const first = nums[0];
+    const last = nums[nums.length - 1];
+    const deltaPct = first !== 0 && nums.length > 1 ? ((last - first) / Math.abs(first)) * 100 : null;
+    const fmt = (n: number) =>
+      Math.abs(n) >= 1000 ? n.toLocaleString(undefined, { maximumFractionDigits: 1 }) : n.toFixed(Number.isInteger(n) ? 0 : 1);
+    return {
+      total: fmt(total),
+      avg: fmt(avg),
+      max: fmt(max),
+      min: fmt(min),
+      deltaPct,
+    };
+  }, [artifact.data, primarySeries]);
+
   return (
     <div className="flex flex-col h-full gap-4 p-4 sm:p-5 overflow-y-auto animate-fade-in">
       {/* Header */}
@@ -208,28 +262,112 @@ export function ChartStudio({ artifact, onUpdate, onNotify }: ChartStudioProps) 
         </div>
       </div>
 
-      {/* Chart type switcher */}
-      <div className="flex items-center gap-1 p-1 rounded-xl bg-muted/70 border border-border w-fit">
-        {CHART_TYPES.map((t) => {
-          const Icon = t.icon;
-          const active = artifact.chartType === t.id;
-          return (
-            <button
-              key={t.id}
-              onClick={() => handleTypeChange(t.id)}
+      {/* Chart type switcher & view options */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-muted/70 border border-border w-fit">
+          {CHART_TYPES.map((t) => {
+            const Icon = t.icon;
+            const active = artifact.chartType === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => handleTypeChange(t.id)}
+                className={cn(
+                  "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all",
+                  active
+                    ? "bg-background text-foreground shadow-sm border border-border"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setShowGrid((g) => !g)}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors",
+              showGrid ? "border-primary/40 bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:text-foreground"
+            )}
+            title="Toggle gridlines"
+          >
+            <Grid3x3 className="w-3 h-3" />
+            Grid
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowLegend((l) => !l)}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors",
+              showLegend ? "border-primary/40 bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:text-foreground"
+            )}
+            title="Toggle legend"
+          >
+            <Tag className="w-3 h-3" />
+            Legend
+          </button>
+          <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/40 px-2 py-1">
+            <Palette className="w-3 h-3 text-muted-foreground" />
+            {COLOR_THEMES.map((theme) => (
+              <button
+                key={theme.id}
+                type="button"
+                onClick={() => applyColorTheme(theme.id)}
+                title={`${theme.label} palette`}
+                className={cn(
+                  "w-3.5 h-3.5 rounded-full border transition-transform",
+                  paletteId === theme.id ? "scale-110 ring-2 ring-primary/50 border-white" : "border-transparent opacity-75 hover:opacity-100"
+                )}
+                style={{ backgroundColor: theme.colors[0] }}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Live KPI Summary Strip */}
+      {kpis && (
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div className="rounded-xl border border-border bg-card/70 px-3 py-2">
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Total</p>
+            <p className="text-sm font-bold font-mono mt-0.5">{kpis.total}</p>
+          </div>
+          <div className="rounded-xl border border-border bg-card/70 px-3 py-2">
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Average</p>
+            <p className="text-sm font-bold font-mono mt-0.5">{kpis.avg}</p>
+          </div>
+          <div className="rounded-xl border border-border bg-card/70 px-3 py-2">
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Peak</p>
+            <p className="text-sm font-bold font-mono mt-0.5 text-emerald-500">{kpis.max}</p>
+          </div>
+          <div className="rounded-xl border border-border bg-card/70 px-3 py-2">
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Low</p>
+            <p className="text-sm font-bold font-mono mt-0.5 text-amber-500">{kpis.min}</p>
+          </div>
+          <div className="rounded-xl border border-border bg-card/70 px-3 py-2 col-span-2 sm:col-span-1">
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Change</p>
+            <p
               className={cn(
-                "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all",
-                active
-                  ? "bg-background text-foreground shadow-sm border border-border"
-                  : "text-muted-foreground hover:text-foreground"
+                "text-sm font-bold font-mono mt-0.5",
+                kpis.deltaPct === null
+                  ? "text-muted-foreground"
+                  : kpis.deltaPct >= 0
+                    ? "text-emerald-500"
+                    : "text-rose-500"
               )}
             >
-              <Icon className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t.label}</span>
-            </button>
-          );
-        })}
-      </div>
+              {kpis.deltaPct === null
+                ? "—"
+                : `${kpis.deltaPct >= 0 ? "+" : ""}${kpis.deltaPct.toFixed(1)}%`}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Interactive Recharts Canvas */}
       <div
@@ -239,11 +377,11 @@ export function ChartStudio({ artifact, onUpdate, onNotify }: ChartStudioProps) 
         <ResponsiveContainer width="100%" height="100%">
           {artifact.chartType === "bar" ? (
             <BarChart data={artifact.data} margin={{ top: 12, right: 20, left: 4, bottom: 8 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+              {showGrid && <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />}
               <XAxis dataKey={artifact.xKey} stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
               <YAxis stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
               <Tooltip contentStyle={tooltipStyle} cursor={{ fill: isDark ? "rgba(99,102,241,0.1)" : "rgba(99,102,241,0.06)" }} />
-              {artifact.series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
+              {showLegend && artifact.series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
               {artifact.series.map((s) => (
                 <Bar
                   key={s.key}
@@ -318,7 +456,7 @@ export function ChartStudio({ artifact, onUpdate, onNotify }: ChartStudioProps) 
                 label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
               >
                 {artifact.data.map((_, idx) => (
-                  <Cell key={idx} fill={CHART_PALETTE[idx % CHART_PALETTE.length]} />
+                  <Cell key={idx} fill={activePalette[idx % activePalette.length]} />
                 ))}
               </Pie>
             </PieChart>
