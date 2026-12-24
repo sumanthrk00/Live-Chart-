@@ -23,7 +23,7 @@ async function tryGeminiChart(
   const sampleData = rows ? JSON.stringify(rows.slice(0, 25)) : "None";
   const colsText = columns ? columns.join(", ") : "None";
 
-  const systemPrompt = `You are ChartBot, an expert data visualization generator.
+  const systemPrompt = `You are Orbyntra, an expert data visualization generator.
 Return STRICT JSON only (no markdown fences) matching this shape:
 {
   "title": "Concise chart title",

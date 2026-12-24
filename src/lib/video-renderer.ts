@@ -8,8 +8,15 @@ export const DEFAULT_VIDEO_EDIT_PARAMS: VideoEditParams = {
   brightness: 100,
   contrast: 100,
   saturation: 100,
+  blur: 0,
+  vignette: 0,
+  flipHorizontal: false,
+  rotation: 0,
+  fadeInOut: false,
   captionText: "",
   captionPosition: "bottom",
+  captionSize: "md",
+  captionStyle: "pill",
   muted: false,
 };
 
@@ -31,8 +38,126 @@ export function buildVideoFilterString(edit?: VideoEditParams): string {
     `brightness(${edit.brightness}%)`,
     `contrast(${edit.contrast}%)`,
     `saturate(${edit.saturation}%)`,
+    edit.blur > 0 ? `blur(${edit.blur}px)` : "",
   ].filter(Boolean);
   return parts.join(" ") || "none";
+}
+
+function drawCaptionOverlay(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  edit: VideoEditParams
+) {
+  const cap = edit.captionText?.trim();
+  if (!cap) return;
+  const fontSize = edit.captionSize === "sm" ? 20 : edit.captionSize === "lg" ? 38 : 28;
+  const y =
+    edit.captionPosition === "top"
+      ? 58
+      : edit.captionPosition === "center"
+        ? height / 2
+        : height - 58;
+
+  ctx.save();
+  ctx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const tw = ctx.measureText(cap).width;
+  const padX = 24;
+  const boxH = fontSize + 22;
+
+  if (edit.captionStyle === "coral") {
+    const grad = ctx.createLinearGradient(width / 2 - tw / 2, y, width / 2 + tw / 2, y);
+    grad.addColorStop(0, "#ff6b4a");
+    grad.addColorStop(1, "#f59e0b");
+    ctx.fillStyle = grad;
+    roundRect(ctx, width / 2 - tw / 2 - padX, y - boxH / 2, tw + padX * 2, boxH, 14);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(cap, width / 2, y + 1);
+  } else if (edit.captionStyle === "outline") {
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = "rgba(0,0,0,0.78)";
+    ctx.strokeText(cap, width / 2, y + 1);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(cap, width / 2, y + 1);
+  } else {
+    ctx.fillStyle = "rgba(10, 10, 14, 0.72)";
+    roundRect(ctx, width / 2 - tw / 2 - padX, y - boxH / 2, tw + padX * 2, boxH, 14);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(cap, width / 2, y + 1);
+  }
+  ctx.restore();
+}
+
+function drawVignetteAndFade(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  t: number,
+  edit?: VideoEditParams
+) {
+  if (!edit) return;
+  if (edit.vignette > 0) {
+    const vig = ctx.createRadialGradient(
+      width / 2,
+      height / 2,
+      Math.min(width, height) * 0.3,
+      width / 2,
+      height / 2,
+      Math.max(width, height) * 0.72
+    );
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, `rgba(0,0,0,${(edit.vignette / 100) * 0.78})`);
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, width, height);
+  }
+  if (edit.fadeInOut) {
+    const trimStart = edit.trimStart ?? 0;
+    const trimEnd = edit.trimEnd ?? 1;
+    const span = Math.max(0.1, trimEnd - trimStart);
+    const local = (t - trimStart) / span;
+    let fade = 0;
+    if (local < 0.14) fade = 1 - local / 0.14;
+    else if (local > 0.86) fade = (local - 0.86) / 0.14;
+    if (fade > 0.01) {
+      ctx.fillStyle = `rgba(0,0,0,${Math.min(1, fade).toFixed(2)})`;
+      ctx.fillRect(0, 0, width, height);
+    }
+  }
+}
+
+export function drawAspectContain(
+  ctx: CanvasRenderingContext2D,
+  src: HTMLVideoElement | HTMLImageElement,
+  srcW: number,
+  srcH: number,
+  dstW: number,
+  dstH: number,
+  rotation: number,
+  flipH: boolean
+) {
+  ctx.save();
+  ctx.fillStyle = "#09090d";
+  ctx.fillRect(0, 0, dstW, dstH);
+  ctx.translate(dstW / 2, dstH / 2);
+  ctx.rotate((rotation * Math.PI) / 180);
+  if (flipH) ctx.scale(-1, 1);
+
+  const swapped = rotation === 90 || rotation === 270;
+  const boxW = swapped ? dstH : dstW;
+  const boxH = swapped ? dstW : dstH;
+  const ratio = (srcW || 16) / (srcH || 9);
+  let drawW = boxW;
+  let drawH = boxW / ratio;
+  if (drawH > boxH) {
+    drawH = boxH;
+    drawW = boxH * ratio;
+  }
+  ctx.drawImage(src, -drawW / 2, -drawH / 2, drawW, drawH);
+  ctx.restore();
 }
 
 export function parseVideoEditInstruction(instruction: string): Partial<VideoEditParams> {
@@ -83,7 +208,19 @@ export function renderVideoFrame(
   ctx.clearRect(0, 0, width, height);
   ctx.filter = buildVideoFilterString(editParams);
 
-  if (preset === "custom-image" && customImg) {
+  const needsTransform = Boolean(editParams && (editParams.flipHorizontal || editParams.rotation !== 0));
+  if (needsTransform && editParams) {
+    ctx.translate(width / 2, height / 2);
+    ctx.rotate((editParams.rotation * Math.PI) / 180);
+    if (editParams.flipHorizontal) ctx.scale(-1, 1);
+    ctx.translate(-width / 2, -height / 2);
+  }
+
+  const hasReadyCustomImg = Boolean(
+    preset === "custom-image" && customImg && customImg.complete && customImg.naturalWidth > 0
+  );
+
+  if (hasReadyCustomImg && customImg) {
     renderCustomImagePan(ctx, width, height, t, customImg);
   } else if (preset === "cat-moon") {
     renderCatOnMoon(ctx, width, height, t);
@@ -99,42 +236,29 @@ export function renderVideoFrame(
     renderAbstractFlowMotion(ctx, width, height, t);
   }
 
+  ctx.restore();
+  ctx.save();
   ctx.filter = "none";
+  drawVignetteAndFade(ctx, width, height, t, editParams);
 
-  // Custom edited caption / text overlay
-  const customCaption = editParams?.captionText?.trim();
-  if (customCaption) {
-    const pos = editParams?.captionPosition || "bottom";
-    const y = pos === "top" ? 56 : pos === "center" ? height / 2 : height - 56;
-    ctx.font = "700 28px system-ui, -apple-system, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    const tw = ctx.measureText(customCaption).width;
-    ctx.fillStyle = "rgba(6, 18, 26, 0.62)";
-    roundRect(ctx, width / 2 - tw / 2 - 22, y - 24, tw + 44, 48, 16);
-    ctx.fill();
-    ctx.fillStyle = "#f8fafc";
-    ctx.fillText(customCaption, width / 2, y + 1);
-    ctx.textAlign = "left";
-    ctx.textBaseline = "alphabetic";
+  if (editParams?.captionText?.trim()) {
+    drawCaptionOverlay(ctx, width, height, editParams);
   } else {
-    // Subtle cinematic caption pill in lower-left corner
     const caption = prompt.trim().slice(0, 52) + (prompt.length > 52 ? "…" : "");
     if (caption) {
       ctx.font = "500 13px system-ui, -apple-system, sans-serif";
       const textW = ctx.measureText(caption).width;
       const pillW = Math.min(width - 40, textW + 28);
-      ctx.fillStyle = "rgba(2, 6, 23, 0.56)";
+      ctx.fillStyle = "rgba(10, 10, 14, 0.58)";
       roundRect(ctx, 18, height - 42, pillW, 26, 13);
       ctx.fill();
-      ctx.strokeStyle = "rgba(135, 218, 202, 0.3)";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
       ctx.lineWidth = 1;
       ctx.stroke();
-      ctx.fillStyle = "rgba(241, 249, 248, 0.94)";
+      ctx.fillStyle = "rgba(246, 245, 242, 0.94)";
       ctx.fillText(caption, 32, height - 24);
     }
   }
-
   ctx.restore();
 }
 
@@ -564,9 +688,10 @@ function renderCustomImagePan(
   t: number,
   img: HTMLImageElement
 ) {
-  // Smooth ease-in-out Ken Burns zoom & gentle pan
+  // Smooth ease-in-out cinematic Ken Burns zoom & pan.
+  // Starts at 1.14x with gentle top-bias to frame subject cleanly without edge watermarks.
   const ease = 0.5 - 0.5 * Math.cos(t * Math.PI);
-  const scale = 1.02 + ease * 0.14;
+  const scale = 1.14 + ease * 0.14;
   const imgRatio = (img.naturalWidth || 16) / (img.naturalHeight || 9);
   const canvasRatio = width / height;
   let drawW = width * scale;
@@ -578,18 +703,23 @@ function renderCustomImagePan(
     drawW = width * scale;
     drawH = drawW / imgRatio;
   }
-  const panX = (width - drawW) * (0.28 + ease * 0.44);
-  const panY = (height - drawH) * (0.45 + ease * 0.1);
-  ctx.drawImage(img, panX, panY, drawW, drawH);
+  const panX = (width - drawW) * (0.22 + ease * 0.56);
+  const panY = (height - drawH) * (0.28 + ease * 0.14);
+  try {
+    ctx.drawImage(img, panX, panY, drawW, drawH);
+  } catch {
+    ctx.fillStyle = "#0b0b0f";
+    ctx.fillRect(0, 0, width, height);
+  }
 
-  // Subtle floating cinematic light particles
-  for (let i = 0; i < 14; i++) {
-    const px = ((i * 93.7 + t * 55 * (i % 2 === 0 ? 1 : -0.6)) % width + width) % width;
-    const py = ((i * 61.3 - t * 38) % height + height) % height;
-    const alpha = 0.18 + 0.16 * Math.sin(t * Math.PI * 2 + i);
-    ctx.fillStyle = `rgba(224, 247, 250, ${alpha.toFixed(2)})`;
+  // Subtle floating cinematic light particles for unmistakable motion
+  for (let i = 0; i < 18; i++) {
+    const px = ((i * 93.7 + t * 82 * (i % 2 === 0 ? 1 : -0.7)) % width + width) % width;
+    const py = ((i * 61.3 - t * 52) % height + height) % height;
+    const alpha = 0.22 + 0.18 * Math.sin(t * Math.PI * 3 + i);
+    ctx.fillStyle = `rgba(255, 245, 230, ${alpha.toFixed(2)})`;
     ctx.beginPath();
-    ctx.arc(px, py, 1.4 + (i % 3) * 0.8, 0, Math.PI * 2);
+    ctx.arc(px, py, 1.4 + (i % 3) * 0.9, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -603,7 +733,7 @@ function renderCustomImagePan(
     Math.max(width, height) * 0.72
   );
   vig.addColorStop(0, "rgba(0,0,0,0)");
-  vig.addColorStop(1, "rgba(4,12,20,0.42)");
+  vig.addColorStop(1, "rgba(4,4,8,0.44)");
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, width, height);
 }
@@ -694,39 +824,37 @@ export async function recordCanvasVideoBlob(options: {
     const fullDur = Math.max(0.5, vid.duration || durationSec);
     const startSec = trimStart * fullDur;
     const endSec = trimEnd * fullDur;
-    vid.currentTime = startSec;
     vid.playbackRate = speed;
 
     return new Promise<Blob>((resolve, reject) => {
+      let started = false;
       recorder.onstop = () => resolve(new Blob(chunks, { type: supportedMime || "video/webm" }));
       recorder.onerror = () => reject(new Error("Video export failed."));
 
-      vid.onseeked = () => {
+      const startRecording = () => {
+        if (started) return;
+        started = true;
         recorder.start();
         vid.play().catch(() => reject(new Error("Video playback blocked during export.")));
 
         const drawLoop = () => {
           ctx.save();
-          ctx.clearRect(0, 0, width, height);
           ctx.filter = buildVideoFilterString(edit);
-          ctx.drawImage(vid, 0, 0, width, height);
+          drawAspectContain(
+            ctx,
+            vid,
+            vid.videoWidth || width,
+            vid.videoHeight || height,
+            width,
+            height,
+            edit.rotation || 0,
+            Boolean(edit.flipHorizontal)
+          );
           ctx.filter = "none";
 
-          const cap = edit.captionText?.trim();
-          if (cap) {
-            const y = edit.captionPosition === "top" ? 56 : edit.captionPosition === "center" ? height / 2 : height - 56;
-            ctx.font = "700 28px system-ui, sans-serif";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            const tw = ctx.measureText(cap).width;
-            ctx.fillStyle = "rgba(6, 18, 26, 0.62)";
-            roundRect(ctx, width / 2 - tw / 2 - 22, y - 24, tw + 44, 48, 16);
-            ctx.fill();
-            ctx.fillStyle = "#f8fafc";
-            ctx.fillText(cap, width / 2, y + 1);
-            ctx.textAlign = "left";
-            ctx.textBaseline = "alphabetic";
-          }
+          const frac = (vid.currentTime || 0) / fullDur;
+          drawVignetteAndFade(ctx, width, height, frac, edit);
+          drawCaptionOverlay(ctx, width, height, edit);
           ctx.restore();
 
           const pct = Math.min(100, Math.max(0, Math.round(((vid.currentTime - startSec) / Math.max(0.1, endSec - startSec)) * 100)));
@@ -741,6 +869,15 @@ export async function recordCanvasVideoBlob(options: {
         };
         requestAnimationFrame(drawLoop);
       };
+
+      // Fix Chrome quirk: setting currentTime = 0 when already at 0 never fires onseeked!
+      if (Math.abs(vid.currentTime - startSec) < 0.05) {
+        startRecording();
+      } else {
+        vid.onseeked = startRecording;
+        vid.currentTime = startSec;
+        setTimeout(startRecording, 700);
+      }
     });
   }
 

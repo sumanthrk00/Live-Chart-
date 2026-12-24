@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       mode: "demo",
-      provider: "ChartBot Canvas Image Studio",
+      provider: "Orbyntra Canvas Image Studio",
       params,
       appliedSummary: summary,
       note: "Real client-side pixel processing applied. Use the presets or sliders to fine-tune your edit.",

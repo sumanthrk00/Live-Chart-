@@ -36,6 +36,7 @@ interface ChatPanelProps {
   onSend: (prompt: string) => void;
   onSelectArtifact: (artifact: ChartBotArtifact) => void;
   onQuickExample: (kind: "chart" | "image" | "edit" | "video") => void;
+  onQuickOpenAttachment: (att: Attachment) => void;
   onNotify: (msg: string, tone?: "success" | "error") => void;
 }
 
@@ -145,6 +146,7 @@ export function ChatPanel({
   onSend,
   onSelectArtifact,
   onQuickExample,
+  onQuickOpenAttachment,
   onNotify,
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
@@ -286,6 +288,13 @@ export function ChatPanel({
               </span>
               <button
                 type="button"
+                onClick={() => onQuickOpenAttachment(att)}
+                className="rounded-full brand-gradient text-white px-2 py-0.5 text-[10px] font-semibold hover:opacity-90 transition-opacity"
+              >
+                {att.type === "csv" || att.type === "excel" ? "Chart" : "Edit Now"}
+              </button>
+              <button
+                type="button"
                 onClick={() => onRemoveAttachment(att.id)}
                 className="p-0.5 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground"
               >
@@ -328,7 +337,7 @@ export function ChatPanel({
               ? "Ask anything, visualize data, generate images, or edit videos..."
               : `Prompt in ${mode.toUpperCase()} mode...`
           }
-          aria-label="Message ChartBot"
+          aria-label="Message Orbyntra"
           className="w-full resize-none bg-transparent text-[15px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none max-h-[24vh]"
         />
 
@@ -560,16 +569,22 @@ export function ChatPanel({
                                   />
                                 </button>
                               )}
-                              {msg.artifact.kind === "video" && msg.artifact.sourceImageUrl && (
+                              {msg.artifact.kind === "video" && (
                                 <button
                                   onClick={() => msg.artifact && onSelectArtifact(msg.artifact)}
                                   className="relative block w-full max-w-[440px] rounded-2xl overflow-hidden border border-border hover:border-primary/60 transition-all shadow-md group"
                                 >
-                                  <img
-                                    src={msg.artifact.sourceImageUrl}
-                                    alt={msg.artifact.title}
-                                    className="w-full h-auto object-cover"
-                                  />
+                                  {msg.artifact.sourceImageUrl ? (
+                                    <img
+                                      src={msg.artifact.sourceImageUrl}
+                                      alt={msg.artifact.title}
+                                      className="w-full h-auto object-cover"
+                                    />
+                                  ) : (
+                                    <div className="w-full aspect-video bg-gradient-to-br from-[#1b1b26] via-[#2b1f2e] to-[#0f172a] flex items-center justify-center">
+                                      <Film className="w-10 h-10 text-amber-400/60" />
+                                    </div>
+                                  )}
                                   <div className="absolute inset-0 bg-black/30 flex items-center justify-center group-hover:bg-black/20 transition-colors">
                                     <span className="rounded-full brand-gradient text-white px-4 py-1.5 text-xs font-semibold shadow-lg flex items-center gap-1.5">
                                       <Film className="w-3.5 h-3.5" />

@@ -33,7 +33,7 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
       >
         <button
           onClick={onClose}
-          aria-label="Close About ChartBot"
+          aria-label="Close About Orbyntra"
           className="absolute right-4 top-4 w-8 h-8 rounded-full flex items-center justify-center bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground transition-colors"
         >
           <X className="w-4 h-4" />
@@ -44,7 +44,7 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
         </div>
 
         <h2 className="text-2xl font-bold tracking-tight">
-          Chart<span className="brand-gradient-text">Bot</span>
+          Orbyn<span className="brand-gradient-text">tra</span>
         </h2>
         <p className="text-xs text-muted-foreground mt-1">All-in-One AI Creative Suite</p>
 
@@ -71,7 +71,7 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
         </div>
 
         <div className="mt-6 pt-3.5 border-t border-border flex items-center justify-between text-[11px] text-muted-foreground">
-          <span className="font-medium text-foreground">ChartBot Studio</span>
+          <span className="font-medium text-foreground">Orbyntra Studio</span>
           <span className="font-mono text-primary">v3.0</span>
         </div>
       </div>

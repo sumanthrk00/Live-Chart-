@@ -45,9 +45,13 @@ export interface ImageArtifact {
   createdAt: string;
 }
 
+export type CropAspect = "original" | "1:1" | "16:9" | "4:3" | "9:16";
+export type BackdropStyle = "transparent" | "white" | "dark" | "sunset" | "ocean";
+
 export interface ImageEditParams {
   removeBackground: boolean;
   bgThreshold: number; // 0-100
+  backdrop: BackdropStyle;
   blueLighting: number; // 0-100
   warmth: number; // -100 to 100
   brightness: number; // 50-150
@@ -60,6 +64,12 @@ export interface ImageEditParams {
   invert: boolean;
   neonGlow: boolean;
   flipHorizontal: boolean;
+  flipVertical: boolean;
+  rotation: 0 | 90 | 180 | 270;
+  aspectRatio: CropAspect;
+  textOverlay: string;
+  textPosition: "top" | "center" | "bottom";
+  textColor: string;
 }
 
 export interface ImageEditArtifact {
@@ -103,8 +113,15 @@ export interface VideoEditParams {
   brightness: number; // 50-150
   contrast: number; // 50-150
   saturation: number; // 0-200
+  blur: number; // 0-8
+  vignette: number; // 0-100
+  flipHorizontal: boolean;
+  rotation: 0 | 90 | 180 | 270;
+  fadeInOut: boolean;
   captionText: string;
   captionPosition: "top" | "center" | "bottom";
+  captionSize: "sm" | "md" | "lg";
+  captionStyle: "pill" | "coral" | "outline";
   muted: boolean;
 }
 

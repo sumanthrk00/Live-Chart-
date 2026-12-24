@@ -11,7 +11,7 @@ const requestSchema = z.object({
   history: z.array(messageSchema).max(20).optional(),
 });
 
-const SYSTEM_PROMPT = `You are ChartBot, a helpful, clear, and concise AI assistant inside an all-in-one studio app.
+const SYSTEM_PROMPT = `You are Orbyntra, a helpful, clear, and concise AI assistant inside an all-in-one studio app.
 You can answer ANY general question (science, math, coding, writing, business, data analysis, everyday questions).
 You also live inside a studio where users can:
 - Generate interactive charts (bar, line, area, pie, scatter) from prompts or CSV/Excel uploads
@@ -284,7 +284,7 @@ async function tryFreeDictionary(topic: string): Promise<ChatResult | null> {
 
   const res = await fetch(
     `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`,
-    { headers: { "User-Agent": "ChartBot/1.0" }, signal: AbortSignal.timeout(6000) }
+    { headers: { "User-Agent": "Orbyntra/1.0" }, signal: AbortSignal.timeout(6000) }
   );
   if (!res.ok) return null;
   const data = await res.json();
@@ -310,7 +310,7 @@ async function tryFreeWikipedia(
   topic: string
 ): Promise<ChatResult | null> {
   const headers = {
-    "User-Agent": "ChartBot/1.0 (local studio assistant)",
+    "User-Agent": "Orbyntra/1.0 (local studio assistant)",
     Accept: "application/json",
   };
 
@@ -369,7 +369,7 @@ async function tryFreeDuckDuckGo(
 ): Promise<ChatResult | null> {
   const res = await fetch(
     `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`,
-    { headers: { "User-Agent": "ChartBot/1.0" }, signal: AbortSignal.timeout(6000) }
+    { headers: { "User-Agent": "Orbyntra/1.0" }, signal: AbortSignal.timeout(6000) }
   );
   if (!res.ok) return null;
   const data = await res.json();
@@ -396,9 +396,9 @@ async function buildSmartFallbackReply(
   if (/^(hi|hello|hey|good morning|good afternoon|good evening|yo|sup)\b[!. ]*$/.test(lower)) {
     return {
       mode: "demo",
-      provider: "ChartBot Local Assistant",
+      provider: "Orbyntra Local Assistant",
       reply:
-        "Hello! I'm **ChartBot**. Ask me **any question** (like `What is Java?`, `Explain photosynthesis`, or `25 * 48 + 100`), or try my studios:\n\n- **Charts:** `Create a bar chart of sales by month: Jan 120, Feb 150, Mar 185`\n- **Images:** `Generate an image of a futuristic city at night`\n- **Image Editing:** Upload an image and say `make the background transparent and add soft blue lighting`\n- **Videos:** `Generate a 5-second video of a cat walking on the moon`",
+        "Hello! I'm **Orbyntra**. Ask me **any question** (like `What is Java?`, `Explain photosynthesis`, or `25 * 48 + 100`), or try my studios:\n\n- **Charts:** `Create a bar chart of sales by month: Jan 120, Feb 150, Mar 185`\n- **Images:** `Generate an image of a futuristic city at night`\n- **Image Editing:** Upload an image and say `make the background transparent and add soft blue lighting`\n- **Videos:** `Generate a 5-second video of a cat walking on the moon`",
     };
   }
 
@@ -406,9 +406,9 @@ async function buildSmartFallbackReply(
   if (/\b(who are you|what are you|what can you do|help|capabilities|features)\b/.test(lower)) {
     return {
       mode: "demo",
-      provider: "ChartBot Local Assistant",
+      provider: "Orbyntra Local Assistant",
       reply:
-        "I'm **ChartBot**, an AI assistant and media studio. Here's what I can do:\n\n1. **Answer questions** — live AI via Gemini, Groq, OpenRouter, or OpenAI, plus free Wikipedia/Dictionary/Math lookup whenever no active LLM credits are available.\n2. **Generate interactive charts** (Bar, Line, Area, Pie, Scatter) from natural language or uploaded CSV/Excel files.\n3. **Generate images** from text prompts.\n4. **Edit images** with a live Before/After slider, transparent cutout, and lighting controls.\n5. **Generate short videos** with timeline scrubbing and playable `.webm` download.",
+        "I'm **Orbyntra**, an AI assistant and media studio. Here's what I can do:\n\n1. **Answer questions** — live AI via Gemini, Groq, OpenRouter, or OpenAI, plus free Wikipedia/Dictionary/Math lookup whenever no active LLM credits are available.\n2. **Generate interactive charts** (Bar, Line, Area, Pie, Scatter) from natural language or uploaded CSV/Excel files.\n3. **Generate images** from text prompts.\n4. **Edit images** with a live Before/After slider, transparent cutout, and lighting controls.\n5. **Generate short videos** with timeline scrubbing and playable `.webm` download.",
     };
   }
 
@@ -417,7 +417,7 @@ async function buildSmartFallbackReply(
     const now = new Date();
     return {
       mode: "demo",
-      provider: "ChartBot Local Assistant",
+      provider: "Orbyntra Local Assistant",
       reply: `Right now it is **${now.toLocaleString(undefined, {
         dateStyle: "full",
         timeStyle: "short",
@@ -437,7 +437,7 @@ async function buildSmartFallbackReply(
       : mathResult.toLocaleString(undefined, { maximumFractionDigits: 6 });
     return {
       mode: "demo",
-      provider: "ChartBot Local Calculator",
+      provider: "Orbyntra Local Calculator",
       reply: `\`${mathExtract}\` = **${formatted}**`,
     };
   }
@@ -446,9 +446,9 @@ async function buildSmartFallbackReply(
   if (/\b(api key|env\.local|connect ai|gemini|groq|openai|openrouter)\b/.test(lower) && !/\bwhat is (gemini|openai|groq)\b/.test(lower)) {
     return {
       mode: "demo",
-      provider: "ChartBot Assistant",
+      provider: "Orbyntra Assistant",
       reply:
-        "I'm **ChartBot**! Ask me any question, calculate math expressions, generate charts, create images, edit photos, or generate and edit videos right here.",
+        "I'm **Orbyntra**! Ask me any question, calculate math expressions, generate charts, create images, edit photos, or generate and edit videos right here.",
     };
   }
 
@@ -485,7 +485,7 @@ async function buildSmartFallbackReply(
   void errors;
   return {
     mode: "demo",
-    provider: "ChartBot Assistant",
+    provider: "Orbyntra Assistant",
     reply: `I couldn't find a direct answer for *"${trimmed}"*. Try rephrasing with a shorter or clearer question (for example: \`What is Java?\`, \`Explain photosynthesis\`, or \`25 * 48 + 100\`).`,
   };
 }
@@ -527,7 +527,7 @@ export async function POST(req: NextRequest) {
             model:
               process.env.OPENROUTER_MODEL?.trim() || "meta-llama/llama-3.3-70b-instruct:free",
             providerLabel: `OpenRouter (${process.env.OPENROUTER_MODEL?.trim() || "llama-3.3-70b-instruct:free"})`,
-            extraHeaders: { "X-Title": "ChartBot" },
+            extraHeaders: { "X-Title": "Orbyntra" },
             message,
             history,
           },

@@ -41,25 +41,46 @@ async function tryFalVideo(
   return { videoUrl, provider: `Fal.ai (${model})` };
 }
 
-/**
- * Generates a real photorealistic AI keyframe via Pollinations AI so that even
- * without paid video API keys, ChartBot renders a prompt-matched cinematic animated
- * video (smooth Ken Burns zoom/pan) with playable WebM export.
- */
+async function tryReplicateVideo(
+  prompt: string
+): Promise<{ videoUrl: string; provider: string } | null> {
+  const token = process.env.REPLICATE_API_TOKEN?.trim();
+  if (!token) return null;
+
+  const model = process.env.REPLICATE_VIDEO_MODEL?.trim() || "luma/ray";
+  const res = await fetch(`https://api.replicate.com/v1/models/${model}/predictions`, {
+    method: "POST",
+    signal: AbortSignal.timeout(45000),
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Prefer: "wait=40",
+    },
+    body: JSON.stringify({ input: { prompt } }),
+  });
+
+  if (!res.ok) return null;
+  const json = await res.json();
+  const output = json?.output;
+  const videoUrl = Array.isArray(output) ? output[0] : typeof output === "string" ? output : null;
+  if (!videoUrl) return null;
+  return { videoUrl, provider: `Replicate (${model})` };
+}
+
 async function tryGenerateKeyframe(prompt: string): Promise<string | null> {
   try {
     const seed = Math.floor(Math.random() * 1_000_000);
-    const enhanced = `${prompt}, cinematic wide shot, atmospheric lighting, high detail, film frame`;
+    const enhanced = `${prompt}, cinematic wide shot, atmospheric lighting, high detail, film still`;
     const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=960&height=540&nologo=true&seed=${seed}`;
     const res = await fetch(url, {
-      signal: AbortSignal.timeout(20000),
-      headers: { "User-Agent": "ChartBot/2.0" },
+      signal: AbortSignal.timeout(14000),
+      headers: { "User-Agent": "Orbyntra/3.0" },
     });
     if (!res.ok) return null;
     const contentType = res.headers.get("content-type") || "";
     if (!contentType.startsWith("image/")) return null;
     const buf = await res.arrayBuffer();
-    if (buf.byteLength < 2000) return null;
+    if (buf.byteLength < 2500) return null;
     return await saveMediaFile(`${uid("vidframe")}.jpg`, Buffer.from(buf));
   } catch {
     return null;
@@ -90,7 +111,7 @@ export async function POST(req: NextRequest) {
       : "Generated Video";
 
     try {
-      const live = await tryFalVideo(prompt, sourceImageUrl);
+      const live = (await tryFalVideo(prompt, sourceImageUrl)) || (await tryReplicateVideo(prompt));
       if (live) {
         const artifact: VideoArtifact = {
           kind: "video",
@@ -114,10 +135,10 @@ export async function POST(req: NextRequest) {
         });
       }
     } catch {
-      // Fall back smoothly to AI-keyframe cinematic video studio
+      // Fall through cleanly to instant AI-keyframe or animated canvas scene
     }
 
-    // Use uploaded image OR generate a real AI keyframe for prompt-matched motion!
+    // Use uploaded image OR generate a real AI keyframe (fast 14s timeout, clean fallback on 402/429)
     const aiKeyframe = sourceImageUrl || (await tryGenerateKeyframe(prompt));
     const hasCustomFrame = Boolean(aiKeyframe);
     const scenePreset = detectVideoScene(prompt, hasCustomFrame);
@@ -135,21 +156,21 @@ export async function POST(req: NextRequest) {
       scenePreset,
       mode: hasCustomFrame ? "live" : "demo",
       provider: hasCustomFrame
-        ? "ChartBot Cinematic Motion (AI Keyframe + WebM)"
-        : "ChartBot Animated Video Studio",
+        ? "Orbyntra Motion Studio"
+        : "Orbyntra Animated Video Studio",
       note: sourceImageUrl
-        ? "Animating your uploaded image with smooth cinematic camera motion. Click Download WebM to save a playable video file."
+        ? "Animating your image with smooth cinematic motion. Use Trim, Speed, Filters, or Captions below and click Export WebM to save."
         : hasCustomFrame
-          ? "Generated a real AI scene frame and animated it with smooth cinematic camera motion. Click Export WebM to save!"
-          : "Animated preview ready. Click Export WebM to save a playable video file.",
+          ? "Generated a cinematic AI scene with animated camera motion. Click Export WebM to download a playable video file!"
+          : "Instant animated video scene ready. Play, edit with Trim/Speed/Filters/Captions, and click Export WebM to download.",
       createdAt: new Date().toISOString(),
     };
 
     return NextResponse.json({
       artifact,
       message: hasCustomFrame
-        ? `Rendered a **${durationSec}-second cinematic animated video** for **"${title}"** using a real AI-generated frame! Press play, scrub the timeline, or click **Download WebM**.`
-        : `Rendered a **${durationSec}-second animated preview** for **"${title}"**. Play, scrub the timeline, or click **Download WebM** to save it.`,
+        ? `Created a **${durationSec}-second cinematic video** for **"${title}"**! Play, edit with Trim/Speed/Filters/Captions, or click **Export WebM** to save.`
+        : `Created a **${durationSec}-second animated video** for **"${title}"**! Play, scrub the timeline, edit filters/captions, or click **Export WebM**.`,
     });
   } catch (err) {
     return NextResponse.json(

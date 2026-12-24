@@ -14,9 +14,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "ChartBot — AI Chart, Image & Video Studio",
+  title: "Orbyntra — AI Chart, Image & Video Studio",
   description:
-    "Create interactive charts from natural language or CSV/Excel, generate images, edit photos with AI instructions, and render short videos — all in one workspace.",
+    "Ask anything, build interactive charts from prompts or CSV/Excel, generate images, edit photos, and create or edit short videos — all in one workspace.",
 };
 
 export default function RootLayout({

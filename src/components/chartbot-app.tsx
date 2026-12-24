@@ -272,17 +272,36 @@ export function ChartBotApp() {
                 : undefined;
           const originalUrl = imgAtt?.dataUrl || activeImgUrl || createSampleEditableImageSvg();
           const usedActiveImage = !imgAtt && Boolean(activeImgUrl);
-          const res = await fetch("/api/edit", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ instruction: prompt, imageDataUrl: originalUrl }),
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || "Image edit failed.");
+
+          // Avoid 413 payload errors on large uploaded photos: parse instructions safely
+          let data: {
+            mode?: string;
+            provider?: string;
+            editedUrl?: string;
+            params?: typeof DEFAULT_EDIT_PARAMS;
+            appliedSummary?: string[];
+            note?: string;
+            message?: string;
+          } = {};
+          try {
+            const safePayload =
+              originalUrl.length > 1_800_000
+                ? { instruction: prompt }
+                : { instruction: prompt, imageDataUrl: originalUrl };
+            const res = await fetch("/api/edit", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(safePayload),
+            });
+            if (res.ok) data = await res.json();
+          } catch {
+            // Fall through smoothly to instant local canvas processing
+          }
 
           let editedUrl: string = data.editedUrl || "";
-          const params = data.params || DEFAULT_EDIT_PARAMS;
-          const summary: string[] = data.appliedSummary || parseEditInstruction(prompt).summary;
+          const parsedLocal = parseEditInstruction(prompt);
+          const params = { ...DEFAULT_EDIT_PARAMS, ...(data.params || parsedLocal.params) };
+          const summary: string[] = data.appliedSummary || parsedLocal.summary;
 
           if (!editedUrl) {
             editedUrl = await applyCanvasImageEdits(originalUrl, params);
@@ -301,15 +320,17 @@ export function ChartBotApp() {
             editedUrl,
             params,
             mode: data.mode === "live" ? "live" : "demo",
-            provider: data.provider || "ChartBot Canvas Studio",
+            provider: data.provider || "Orbyntra Canvas Studio",
             appliedSummary: summary,
             note: imgAtt || usedActiveImage
               ? data.note
-              : "Used a studio sample image since no file was attached. Attach any image or click the 1-click presets!",
+              : "Used a studio sample image since no file was attached. Attach any image and click Edit Now!",
             createdAt: new Date().toISOString(),
           };
           artifact = editArtifact;
-          replyText = data.message;
+          replyText =
+            data.message ||
+            `Opened your image in the **Photo Editor** (${summary.join(", ")}). Use the **Adjust, Crop & Rotate, Background, and Text** tabs!`;
         } else {
           const vidAtt = usedAttachments.find((a) => a.type === "video" && a.objectUrl);
           const imgAtt = usedAttachments.find((a) => a.type === "image" && a.dataUrl);
@@ -343,7 +364,7 @@ export function ChartBotApp() {
               scenePreset: "custom-image",
               editParams: { ...DEFAULT_VIDEO_EDIT_PARAMS, ...editPatch },
               mode: "live",
-              provider: "ChartBot Video Editor Studio",
+              provider: "Orbyntra Video Editor Studio",
               note: "Adjust Trim, Speed, Filters, Color Sliders, or Captions, then click Export WebM to save!",
               createdAt: new Date().toISOString(),
             };
@@ -464,6 +485,39 @@ export function ChartBotApp() {
     [runGeneration]
   );
 
+  const handleQuickOpenAttachment = useCallback(
+    async (att: Attachment) => {
+      if (att.type === "csv" || att.type === "excel") {
+        runGeneration(`Create a bar chart visualizing ${att.name}`, [att], "chart");
+        return;
+      }
+      if (att.type === "video" && att.objectUrl) {
+        runGeneration(`Edit uploaded video ${att.name}`, [att], "video");
+        return;
+      }
+      if (att.type === "image" && att.dataUrl) {
+        // Open exact uploaded image immediately in the full Photo Editor with zero edits applied yet
+        const editArtifact: ImageEditArtifact = {
+          kind: "edit",
+          id: uid("edit"),
+          title: `Edited: ${att.name}`,
+          instruction: "Interactive photo editing",
+          originalUrl: att.dataUrl,
+          editedUrl: att.dataUrl,
+          params: { ...DEFAULT_EDIT_PARAMS },
+          mode: "demo",
+          provider: "Orbyntra Photo Editor",
+          appliedSummary: ["Ready to edit"],
+          createdAt: new Date().toISOString(),
+        };
+        setAttachments((prev) => prev.filter((a) => a.id !== att.id));
+        recordArtifact(editArtifact, `Edit ${att.name}`);
+        notify(`Opened "${att.name}" in the Photo Editor.`, "success");
+      }
+    },
+    [runGeneration, recordArtifact, notify]
+  );
+
   const handleSendToEditor = useCallback(
     (imageUrl: string, title: string) => {
       const att: Attachment = {
@@ -533,7 +587,7 @@ export function ChartBotApp() {
         <div className="flex flex-col items-center gap-3 w-full">
           <button
             onClick={handleNewChat}
-            title="ChartBot Home"
+            title="Orbyntra Home"
             className="w-10 h-10 rounded-2xl brand-gradient flex items-center justify-center text-white shadow-md hover:scale-105 transition-transform"
           >
             <StarMark className="w-5 h-5" />
@@ -587,7 +641,7 @@ export function ChartBotApp() {
         <div className="flex flex-col items-center gap-1.5 w-full px-2">
           <button
             onClick={() => setAboutDialogOpen(true)}
-            title="About ChartBot"
+            title="About Orbyntra"
             className="w-10 h-10 rounded-xl flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
           >
             <Info className="w-[18px] h-[18px]" />
@@ -629,7 +683,7 @@ export function ChartBotApp() {
         <header className="h-14 shrink-0 flex items-center justify-between gap-2 px-4 sm:px-6">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="font-bold tracking-tight text-[15px]">
-              Chart<span className="brand-gradient-text">Bot</span>
+              Orbyn<span className="brand-gradient-text">tra</span>
             </span>
             <span className="text-border">/</span>
             <span className="text-xs font-medium text-muted-foreground truncate">
@@ -698,6 +752,7 @@ export function ChartBotApp() {
                 setStudioOpen(true);
               }}
               onQuickExample={handleQuickExample}
+              onQuickOpenAttachment={handleQuickOpenAttachment}
               onNotify={notify}
             />
           </div>

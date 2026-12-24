@@ -1,8 +1,8 @@
 {
-  "name": "chartbot",
+  "name": "orbyntra",
   "version": "1.0.0",
   "private": true,
-  "description": "ChartBot — AI-powered chart, image, image-editing, and video studio",
+  "description": "Orbyntra — AI chart, image, photo-editing, and video studio",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

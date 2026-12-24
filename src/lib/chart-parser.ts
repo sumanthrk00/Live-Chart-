@@ -242,7 +242,7 @@ export function buildLocalChartArtifact(
       insights: computeInsights(inline.data, inline.xKey, inline.series),
       sourceLabel: "Parsed from prompt",
       mode: "demo",
-      provider: "ChartBot Local Parser",
+      provider: "Orbyntra Local Parser",
       createdAt: new Date().toISOString(),
     };
   }
@@ -269,7 +269,7 @@ export function buildLocalChartArtifact(
       insights: computeInsights(data, "name", series),
       sourceLabel: "Sample dataset",
       mode: "demo",
-      provider: "ChartBot Local Parser",
+      provider: "Orbyntra Local Parser",
       createdAt: new Date().toISOString(),
     };
   }
@@ -299,7 +299,7 @@ export function buildLocalChartArtifact(
       insights: "Strong upward trend across all 8 sampled observations.",
       sourceLabel: "Sample dataset",
       mode: "demo",
-      provider: "ChartBot Local Parser",
+      provider: "Orbyntra Local Parser",
       createdAt: new Date().toISOString(),
     };
   }
@@ -330,7 +330,7 @@ export function buildLocalChartArtifact(
     insights: computeInsights(data, "name", series),
     sourceLabel: "Sample dataset",
     mode: "demo",
-    provider: "ChartBot Local Parser",
+    provider: "Orbyntra Local Parser",
     createdAt: new Date().toISOString(),
   };
 }

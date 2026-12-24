@@ -85,7 +85,7 @@ async function tryPollinationsImage(
   const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${width}&height=${height}&nologo=true&seed=${seed}`;
   const res = await fetch(url, {
     signal: AbortSignal.timeout(22000),
-    headers: { "User-Agent": "ChartBot/2.0" },
+    headers: { "User-Agent": "Orbyntra/2.0" },
   });
   if (!res.ok) return null;
   const contentType = res.headers.get("content-type") || "";
@@ -161,7 +161,7 @@ export async function POST(req: NextRequest) {
       height: dims.h,
       styleTag: demo.styleTag,
       mode: "demo",
-      provider: "ChartBot Local Art Studio",
+      provider: "Orbyntra Local Art Studio",
       note: "Offline fallback artwork shown. Please check your internet connection and try again.",
       createdAt: new Date().toISOString(),
     };
