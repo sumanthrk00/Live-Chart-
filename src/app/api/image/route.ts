@@ -36,32 +36,41 @@ async function tryGeminiImage(prompt: string): Promise<{ url: string; provider: 
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
 
-  const model = process.env.GEMINI_IMAGE_MODEL?.trim() || "gemini-2.5-flash-image";
-
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(45000),
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: `Generate an image: ${prompt}` }] }],
-        generationConfig: {
-          responseModalities: ["TEXT", "IMAGE"],
-        },
-      }),
-    }
+  const configured = process.env.GEMINI_IMAGE_MODEL?.trim() || "gemini-2.5-flash-image";
+  const candidateModels = Array.from(
+    new Set([configured, "gemini-2.5-flash-image", "gemini-2.0-flash-exp-image-generation"])
   );
 
-  if (!res.ok) return null;
-  const json = await res.json();
-  const parts = json?.candidates?.[0]?.content?.parts ?? [];
-  for (const part of parts) {
-    if (part?.inlineData?.data && part?.inlineData?.mimeType?.startsWith("image/")) {
-      const ext = part.inlineData.mimeType.includes("jpeg") ? "jpg" : "png";
-      const buf = Buffer.from(part.inlineData.data, "base64");
-      const url = await saveMediaFile(`${uid("img")}.${ext}`, buf);
-      return { url, provider: `Google Gemini (${model})` };
+  for (const model of candidateModels) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(45000),
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: `Generate an image: ${prompt}` }] }],
+            generationConfig: {
+              responseModalities: ["TEXT", "IMAGE"],
+            },
+          }),
+        }
+      );
+
+      if (!res.ok) continue;
+      const json = await res.json();
+      const parts = json?.candidates?.[0]?.content?.parts ?? [];
+      for (const part of parts) {
+        if (part?.inlineData?.data && part?.inlineData?.mimeType?.startsWith("image/")) {
+          const ext = part.inlineData.mimeType.includes("jpeg") ? "jpg" : "png";
+          const buf = Buffer.from(part.inlineData.data, "base64");
+          const url = await saveMediaFile(`${uid("img")}.${ext}`, buf);
+          return { url, provider: `Google Gemini (${model})` };
+        }
+      }
+    } catch {
+      // try next candidate model
     }
   }
   return null;
@@ -143,7 +152,7 @@ export async function POST(req: NextRequest) {
       liveResult =
         (await tryGeminiImage(generationPrompt)) ||
         (await tryHuggingFaceImage(generationPrompt)) ||
-        (await tryPollinationsImage(generationPrompt, dims.w, dims.h));
+        (isHeartDiagram ? null : await tryPollinationsImage(generationPrompt, dims.w, dims.h));
     } catch {
       liveResult = null;
     }

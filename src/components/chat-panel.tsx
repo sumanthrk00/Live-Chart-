@@ -36,6 +36,7 @@ import { cn, formatBytes, uid } from "@/lib/utils";
 import { StarMark } from "@/components/about-dialog";
 import { KindIcon } from "@/components/history-sidebar";
 import { DiagramBlock } from "@/components/diagram-block";
+import { CreatingImageLoader } from "@/components/creating-image-loader";
 
 interface ChatPanelProps {
   messages: ChatMessage[];
@@ -352,6 +353,22 @@ export function ChatPanel({
   const voiceBaseInputRef = useRef("");
   const voiceLatestTextRef = useRef("");
   const lastSpokenIdRef = useRef<string | null>(null);
+  const [openedGreeting, setOpenedGreeting] = useState<string>("Welcome");
+
+  useEffect(() => {
+    const now = new Date();
+    const hour = now.getHours();
+    const wish =
+      hour >= 5 && hour < 12
+        ? "Good Morning"
+        : hour >= 12 && hour < 17
+          ? "Good Afternoon"
+          : hour >= 17 && hour < 21
+            ? "Good Evening"
+            : "Good Night";
+    const timeStr = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    setOpenedGreeting(`${wish} · ${timeStr}`);
+  }, []);
 
   const isEmpty = messages.length === 0;
 
@@ -895,7 +912,7 @@ export function ChatPanel({
             <div className="text-center animate-rise mb-7">
               <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card/80 px-3.5 py-1 text-[11px] font-medium text-muted-foreground mb-5 shadow-sm">
                 <span className="w-1.5 h-1.5 rounded-full brand-gradient" />
-                Charts · Images · Photo & Video Studio
+                {openedGreeting}
               </div>
               <h1 className="text-[clamp(32px,5vw,58px)] font-bold tracking-[-0.045em] leading-[1.06] text-foreground">
                 Think, visualize,{" "}
@@ -1035,6 +1052,9 @@ export function ChatPanel({
                   ) : (
                     <div className="flex-1 min-w-0 pt-0.5">
                       {msg.status === "loading" ? (
+                        /generating ai image/i.test(msg.content) ? (
+                          <CreatingImageLoader label="Creating image" />
+                        ) : (
                         <div role="status" aria-live="polite" className="thinking-status max-w-full">
                           <div className="flex items-center gap-2.5 text-muted-foreground text-sm">
                             <span className="relative flex h-8 w-8 shrink-0 items-center justify-center">
@@ -1051,8 +1071,8 @@ export function ChatPanel({
                               <i className="thinking-dot [animation-delay:320ms]" />
                             </span>
                           </div>
-                          <div className="thinking-progress mt-2.5" aria-hidden="true"><span /></div>
                         </div>
+                        )
                       ) : msg.status === "error" ? (
                         <div className="flex items-start gap-2 text-sm text-destructive">
                           <AlertCircle className="w-4 h-4 shrink-0 mt-1" />

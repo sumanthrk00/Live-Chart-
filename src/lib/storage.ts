@@ -1,4 +1,4 @@
-import type { ChatMessage, HistoryItem } from "@/types/chartbot";
+import type { ChatMessage, ChatSession, HistoryItem } from "@/types/chartbot";
 
 const DB_NAME = "chartbot_store_v1";
 const DB_VERSION = 1;
@@ -81,12 +81,29 @@ export async function saveMessages(messages: ChatMessage[]): Promise<void> {
   await idbSet("messages", messages.slice(-80));
 }
 
+export async function loadSessions(): Promise<ChatSession[]> {
+  const fromDb = await idbGet<ChatSession[]>("sessions");
+  if (fromDb && Array.isArray(fromDb)) return fromDb;
+  try {
+    const raw = localStorage.getItem("chartbot_sessions");
+    return raw ? (JSON.parse(raw) as ChatSession[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveSessions(sessions: ChatSession[]): Promise<void> {
+  await idbSet("sessions", sessions.slice(0, 60));
+}
+
 export async function clearAllStoredData(): Promise<void> {
   await idbSet("history", []);
   await idbSet("messages", []);
+  await idbSet("sessions", []);
   try {
     localStorage.removeItem("chartbot_history");
     localStorage.removeItem("chartbot_messages");
+    localStorage.removeItem("chartbot_sessions");
   } catch {
     // ignore
   }

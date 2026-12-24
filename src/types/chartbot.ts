@@ -189,6 +189,15 @@ export interface ChatMessage {
   replyProvider?: string;
 }
 
+export interface ChatSession {
+  id: string;
+  title: string;
+  messages: ChatMessage[];
+  pinned?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ProviderStatus {
   geminiConfigured: boolean;
   geminiTextModel: string;

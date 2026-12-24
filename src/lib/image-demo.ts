@@ -306,27 +306,146 @@ export function generateDemoImageDataUrl(
 }
 
 function renderHeartAnatomy(width: number, height: number): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 760 530" role="img" aria-label="Labeled human heart anatomy and blood flow">
-  <rect width="760" height="530" fill="#fff"/>
-  <text x="380" y="25" text-anchor="middle" font-family="Arial,sans-serif" font-size="19" font-weight="700" fill="#17202a">Human heart · front cutaway view</text>
-  <defs><marker id="b" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#1686c5"/></marker><marker id="r" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#d8393e"/></marker></defs>
-  <path d="M330 125V80C330 45 352 42 376 42H414C440 42 450 58 450 85V143" fill="none" stroke="#d8393e" stroke-width="22" stroke-linecap="round"/>
-  <path d="M240 80V164M240 358V420" stroke="#1686c5" stroke-width="20" stroke-linecap="round"/>
-  <path d="M250 158C218 132 184 130 150 125M450 158C482 132 516 130 550 125" fill="none" stroke="#1686c5" stroke-width="19" stroke-linecap="round"/>
-  <path d="M150 202H248M452 202H550" stroke="#d8393e" stroke-width="16" stroke-linecap="round"/>
-  <path d="M250 148C215 139 190 163 188 197C182 280 236 367 342 439C449 367 503 280 497 197C495 163 470 139 435 148C396 158 371 190 342 210C313 190 289 158 250 148Z" fill="#fff0ed" stroke="#9f2934" stroke-width="5"/>
-  <path d="M342 210C308 185 278 157 246 155C218 153 199 171 197 201C193 252 219 298 269 307C299 313 323 299 342 280Z" fill="#bce6f8" stroke="#31576c" stroke-width="3"/>
-  <path d="M342 210C376 185 406 157 438 155C466 153 485 171 487 201C491 252 465 298 415 307C385 313 361 299 342 280Z" fill="#ffd3ce" stroke="#753d43" stroke-width="3"/>
-  <path d="M269 307C300 307 323 298 342 280V429C282 387 231 340 205 289C221 302 244 308 269 307Z" fill="#82c9e9" stroke="#31576c" stroke-width="3"/>
-  <path d="M415 307C384 307 361 298 342 280V429C402 387 453 340 479 289C463 302 440 308 415 307Z" fill="#e88d89" stroke="#753d43" stroke-width="3"/>
-  <path d="M342 211V428" stroke="#fff" stroke-width="7"/>
-  <path d="M281 291l12 12 12-12M378 291l12 12 12-12M302 156l12 12 12-12M359 156l12 12 12-12M328 123l14 12 14-12" fill="none" stroke="#263746" stroke-width="4"/>
-  <path d="M240 100V175M240 220V269Q240 292 267 302V345M303 345V181Q303 151 327 139" fill="none" stroke="#1686c5" stroke-width="5" marker-end="url(#b)"/>
-  <path d="M382 139Q414 148 414 177M450 178V219M450 219Q450 246 418 260M383 345V180Q383 151 414 135V75" fill="none" stroke="#d8393e" stroke-width="5" marker-end="url(#r)"/>
-  <g font-family="Arial,sans-serif" fill="#17202a" text-anchor="middle"><text x="264" y="235" font-size="14" font-weight="700">RIGHT ATRIUM</text><text x="264" y="253" font-size="11">oxygen-poor</text><text x="420" y="235" font-size="14" font-weight="700">LEFT ATRIUM</text><text x="420" y="253" font-size="11">oxygen-rich</text><text x="270" y="355" font-size="14" font-weight="700">RIGHT VENTRICLE</text><text x="414" y="355" font-size="14" font-weight="700">LEFT VENTRICLE</text></g>
-  <g font-family="Arial,sans-serif" fill="#17202a" font-size="12"><text x="18" y="64" font-weight="700">Superior vena cava</text><path d="M150 60H218" stroke="#555"/><text x="22" y="435" font-weight="700">Inferior vena cava</text><path d="M147 431H219" stroke="#555"/><text x="500" y="48" font-weight="700">Aorta</text><path d="M490 53L453 69" stroke="#555"/><text x="553" y="112" font-weight="700">Pulmonary arteries</text><path d="M547 116L488 143" stroke="#555"/><text x="558" y="219" font-weight="700">Pulmonary veins</text><path d="M548 214H461" stroke="#555"/><text x="185" y="286">Tricuspid valve</text><path d="M258 283L290 298" stroke="#555"/><text x="462" y="288">Mitral valve</text><path d="M455 284L396 298" stroke="#555"/><text x="312" y="118">Pulmonary valve</text><text x="370" y="112">Aortic valve</text><text x="342" y="456" text-anchor="middle">Interventricular septum</text></g>
-  <rect x="22" y="476" width="14" height="14" rx="3" fill="#1686c5"/><text x="43" y="488" font-family="Arial,sans-serif" font-size="12" fill="#17202a">oxygen-poor blood</text><rect x="195" y="476" width="14" height="14" rx="3" fill="#d8393e"/><text x="216" y="488" font-family="Arial,sans-serif" font-size="12" fill="#17202a">oxygen-rich blood</text>
-  <text x="380" y="515" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" fill="#475569">Body → right heart → lungs → left heart → body · simplified educational illustration</text>
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 840 580" role="img" aria-label="Labeled human heart anatomy and blood flow">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbfbfd"/>
+      <stop offset="100%" stop-color="#f1f5f9"/>
+    </linearGradient>
+    <radialGradient id="myo" cx="48%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#e4686e"/>
+      <stop offset="58%" stop-color="#b93842"/>
+      <stop offset="100%" stop-color="#7c1d27"/>
+    </radialGradient>
+    <linearGradient id="aortaG" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ef4444"/>
+      <stop offset="100%" stop-color="#991b1b"/>
+    </linearGradient>
+    <linearGradient id="venaG" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <linearGradient id="raG" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#93c5fd"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+    <linearGradient id="laG" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fca5a5"/>
+      <stop offset="100%" stop-color="#dc2626"/>
+    </linearGradient>
+    <filter id="sh" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#0f172a" flood-opacity="0.14"/>
+    </filter>
+    <marker id="arrB" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#eff6ff"/></marker>
+    <marker id="arrR" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#fef2f2"/></marker>
+  </defs>
+  <rect width="840" height="580" fill="url(#bg)"/>
+  <text x="420" y="34" text-anchor="middle" font-family="system-ui,Arial,sans-serif" font-size="21" font-weight="800" fill="#0f172a">Human Heart — Anterior Cutaway Anatomy</text>
+
+  <!-- Superior & Inferior Vena Cava -->
+  <path d="M298 84V195" stroke="url(#venaG)" stroke-width="26" stroke-linecap="round"/>
+  <path d="M298 395V478" stroke="url(#venaG)" stroke-width="24" stroke-linecap="round"/>
+
+  <!-- Aortic Arch + 3 Superior Branches -->
+  <path d="M398 76V52M422 72V44M446 76V52" stroke="url(#aortaG)" stroke-width="11" stroke-linecap="round"/>
+  <path d="M384 184V112C384 74 462 72 462 118V192" fill="none" stroke="url(#aortaG)" stroke-width="28" stroke-linecap="round"/>
+
+  <!-- Pulmonary Trunk & Left/Right Pulmonary Arteries -->
+  <path d="M392 215C392 165 346 146 270 144" fill="none" stroke="#2563eb" stroke-width="20" stroke-linecap="round"/>
+  <path d="M392 170C424 148 478 144 554 144" fill="none" stroke="#2563eb" stroke-width="18" stroke-linecap="round"/>
+
+  <!-- Pulmonary Veins -->
+  <path d="M238 214H310M238 242H310" stroke="#dc2626" stroke-width="12" stroke-linecap="round"/>
+  <path d="M510 214H580M510 242H580" stroke="#dc2626" stroke-width="12" stroke-linecap="round"/>
+
+  <!-- Outer Myocardium Wall -->
+  <path d="M306 168C258 158 228 192 226 244C220 344 294 440 426 502C542 432 590 326 574 232C564 182 526 158 482 172C446 184 422 206 404 222C380 202 346 178 306 168Z" fill="url(#myo)" stroke="#5c131c" stroke-width="4" filter="url(#sh)"/>
+
+  <!-- 4 Chambers -->
+  <path d="M342 226C312 198 276 188 256 202C240 214 238 258 258 286C276 310 318 314 352 294Z" fill="url(#raG)" stroke="#1e3a8a" stroke-width="2.5"/>
+  <path d="M448 226C476 198 518 194 536 212C550 228 546 270 524 292C502 312 464 310 440 292Z" fill="url(#laG)" stroke="#7f1d1d" stroke-width="2.5"/>
+  <path d="M266 316C296 318 346 310 376 294L418 468C346 430 282 374 266 316Z" fill="#2563eb" fill-opacity="0.78" stroke="#1e3a8a" stroke-width="2.5"/>
+  <path d="M524 314C494 318 452 312 426 294L432 468C502 424 544 368 524 314Z" fill="#dc2626" fill-opacity="0.82" stroke="#7f1d1d" stroke-width="2.5"/>
+
+  <!-- Interventricular Septum -->
+  <path d="M388 292L422 474" stroke="#9f1239" stroke-width="18" stroke-linecap="round"/>
+
+  <!-- Valves -->
+  <path d="M294 304L312 318L330 302" fill="none" stroke="#f8fafc" stroke-width="4" stroke-linecap="round"/>
+  <path d="M470 304L488 318L506 302" fill="none" stroke="#f8fafc" stroke-width="4" stroke-linecap="round"/>
+  <path d="M366 254L382 242L396 254" fill="none" stroke="#f8fafc" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M404 232L420 220L434 232" fill="none" stroke="#f8fafc" stroke-width="3.5" stroke-linecap="round"/>
+
+  <!-- Blood Flow Arrows -->
+  <path d="M298 118V238Q298 286 322 342" fill="none" stroke="#eff6ff" stroke-width="3.5" marker-end="url(#arrB)"/>
+  <path d="M342 368Q368 310 374 206" fill="none" stroke="#eff6ff" stroke-width="3.5" marker-end="url(#arrB)"/>
+  <path d="M500 240Q496 298 482 356" fill="none" stroke="#fef2f2" stroke-width="3.5" marker-end="url(#arrR)"/>
+  <path d="M454 374Q432 288 424 134" fill="none" stroke="#fef2f2" stroke-width="3.5" marker-end="url(#arrR)"/>
+
+  <!-- Leader Lines & Labels -->
+  <g font-family="system-ui,Arial,sans-serif" font-size="12.5" font-weight="700" fill="#0f172a">
+    <text x="184" y="102" text-anchor="end">Superior Vena Cava</text>
+    <line x1="192" y1="98" x2="286" y2="108" stroke="#334155" stroke-width="1.6"/>
+    <circle cx="286" cy="108" r="3" fill="#0f172a"/>
+
+    <text x="184" y="148" text-anchor="end">Right Pulmonary Artery</text>
+    <line x1="192" y1="144" x2="262" y2="144" stroke="#334155" stroke-width="1.6"/>
+    <circle cx="262" cy="144" r="3" fill="#0f172a"/>
+
+    <text x="184" y="226" text-anchor="end">Right Pulmonary Veins</text>
+    <line x1="192" y1="222" x2="246" y2="222" stroke="#334155" stroke-width="1.6"/>
+    <circle cx="246" cy="222" r="3" fill="#0f172a"/>
+
+    <text x="184" y="276" text-anchor="end">Right Atrium</text>
+    <line x1="192" y1="272" x2="268" y2="260" stroke="#334155" stroke-width="1.6"/>
+    <circle cx="268" cy="260" r="3" fill="#0f172a"/>
+
+    <text x="184" y="324" text-anchor="end">Tricuspid Valve</text>
+    <line x1="192" y1="320" x2="296" y2="310" stroke="#334155" stroke-width="1.6"/>
+    <circle cx="296" cy="310" r="3" fill="#0f172a"/>
+
+    <text x="184" y="380" text-anchor="end">Right Ventricle</text>
+    <line x1="192" y1="376" x2="312" y2="366" stroke="#334155" stroke-width="1.6"/>
+    <circle cx="312" cy="366" r="3" fill="#0f172a"/>
+
+    <text x="184" y="458" text-anchor="end">Inferior Vena Cava</text>
+    <line x1="192" y1="454" x2="286" y2="454" stroke="#334155" stroke-width="1.6"/>
+    <circle cx="286" cy="454" r="3" fill="#0f172a"/>
+
+    <text x="640" y="96" text-anchor="start">Aorta (Aortic Arch)</text>
+    <line x1="632" y1="92" x2="462" y2="104" stroke="#334155" stroke-width="1.6"/>
+    <circle cx="462" cy="104" r="3" fill="#0f172a"/>
+
+    <text x="640" y="148" text-anchor="start">Left Pulmonary Artery</text>
+    <line x1="632" y1="144" x2="546" y2="144" stroke="#334155" stroke-width="1.6"/>
+    <circle cx="546" cy="144" r="3" fill="#0f172a"/>
+
+    <text x="640" y="226" text-anchor="start">Left Pulmonary Veins</text>
+    <line x1="632" y1="222" x2="574" y2="222" stroke="#334155" stroke-width="1.6"/>
+    <circle cx="574" cy="222" r="3" fill="#0f172a"/>
+
+    <text x="640" y="276" text-anchor="start">Left Atrium</text>
+    <line x1="632" y1="272" x2="516" y2="262" stroke="#334155" stroke-width="1.6"/>
+    <circle cx="516" cy="262" r="3" fill="#0f172a"/>
+
+    <text x="640" y="324" text-anchor="start">Mitral (Bicuspid) Valve</text>
+    <line x1="632" y1="320" x2="504" y2="310" stroke="#334155" stroke-width="1.6"/>
+    <circle cx="504" cy="310" r="3" fill="#0f172a"/>
+
+    <text x="640" y="380" text-anchor="start">Left Ventricle</text>
+    <line x1="632" y1="376" x2="486" y2="372" stroke="#334155" stroke-width="1.6"/>
+    <circle cx="486" cy="372" r="3" fill="#0f172a"/>
+
+    <text x="640" y="458" text-anchor="start">Interventricular Septum</text>
+    <line x1="632" y1="454" x2="424" y2="436" stroke="#334155" stroke-width="1.6"/>
+    <circle cx="424" cy="436" r="3" fill="#0f172a"/>
+  </g>
+
+  <!-- Color Key -->
+  <rect x="260" y="532" width="14" height="14" rx="3" fill="#2563eb"/>
+  <text x="280" y="544" font-family="system-ui,Arial,sans-serif" font-size="12" font-weight="600" fill="#334155">Oxygen-poor blood</text>
+  <rect x="440" y="532" width="14" height="14" rx="3" fill="#dc2626"/>
+  <text x="460" y="544" font-family="system-ui,Arial,sans-serif" font-size="12" font-weight="600" fill="#334155">Oxygen-rich blood</text>
 </svg>`;
 }
 

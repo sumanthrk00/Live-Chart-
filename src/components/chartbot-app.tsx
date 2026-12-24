@@ -8,13 +8,8 @@ import {
   Wand2,
   Film,
   Sparkles,
-  History,
   Plus,
-  Sun,
-  Moon,
-  Info,
-  PanelRightClose,
-  PanelRightOpen,
+  PanelLeftOpen,
   CheckCircle2,
   AlertCircle,
 } from "lucide-react";
@@ -22,6 +17,7 @@ import type {
   Attachment,
   ChartBotArtifact,
   ChatMessage,
+  ChatSession,
   GenerationKind,
   HistoryItem,
   ImageEditArtifact,
@@ -33,16 +29,19 @@ import { DEFAULT_VIDEO_EDIT_PARAMS, parseVideoEditInstruction } from "@/lib/vide
 import {
   clearAllStoredData,
   loadHistory,
-  loadMessages,
+  loadSessions,
   saveHistory,
   saveMessages,
+  saveSessions,
 } from "@/lib/storage";
 import { cn, uid } from "@/lib/utils";
+import { ChatSidebar } from "@/components/chat-sidebar";
 import { HistorySidebar } from "@/components/history-sidebar";
 import { ChatPanel } from "@/components/chat-panel";
 import { PreviewPanel } from "@/components/preview-panel";
-import { AboutDialog, StarMark } from "@/components/about-dialog";
+import { AboutDialog } from "@/components/about-dialog";
 import { CommandPalette } from "@/components/command-palette";
+import { ImageLightbox } from "@/components/image-lightbox";
 
 interface Toast {
   id: string;
@@ -66,12 +65,16 @@ export function ChartBotApp() {
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
 
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [activeArtifact, setActiveArtifact] = useState<ChartBotArtifact | null>(null);
@@ -90,13 +93,13 @@ export function ChartBotApp() {
 
   useEffect(() => {
     setMounted(true);
+    if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) {
+      setSidebarOpen(false);
+    }
 
-    Promise.all([loadHistory(), loadMessages()]).then(([savedHistory, savedMessages]) => {
+    Promise.all([loadHistory(), loadSessions()]).then(([savedHistory, savedSessions]) => {
       setHistory(savedHistory);
-      setMessages(savedMessages);
-      if (savedHistory.length > 0) {
-        setActiveArtifact(savedHistory[0].artifact);
-      }
+      setSessions(savedSessions);
     });
   }, []);
 
@@ -120,7 +123,34 @@ export function ChartBotApp() {
     if (!mounted) return;
     const finalized = messages.filter((m) => m.status !== "loading");
     saveMessages(finalized);
-  }, [messages, mounted]);
+    if (finalized.length === 0) return;
+
+    const firstUser = finalized.find((m) => m.role === "user");
+    const rawTitle = (firstUser?.content || "New Chat").replace(/\s+/g, " ").trim();
+    const title = rawTitle.length > 44 ? `${rawTitle.slice(0, 44)}…` : rawTitle;
+    const now = new Date().toISOString();
+
+    if (activeSessionId) {
+      setSessions((prev) => {
+        const exists = prev.some((s) => s.id === activeSessionId);
+        if (!exists) {
+          return [{ id: activeSessionId, title, messages: finalized, createdAt: now, updatedAt: now }, ...prev];
+        }
+        return prev.map((s) =>
+          s.id === activeSessionId ? { ...s, title: s.title || title, messages: finalized, updatedAt: now } : s
+        );
+      });
+    } else {
+      const newId = uid("chat");
+      setActiveSessionId(newId);
+      setSessions((prev) => [{ id: newId, title, messages: finalized, createdAt: now, updatedAt: now }, ...prev]);
+    }
+  }, [messages, mounted, activeSessionId]);
+
+  useEffect(() => {
+    if (!mounted) return;
+    saveSessions(sessions);
+  }, [sessions, mounted]);
 
   const recordArtifact = useCallback((artifact: ChartBotArtifact, prompt: string) => {
     const thumb =
@@ -145,7 +175,9 @@ export function ChartBotApp() {
 
     setHistory((prev) => [item, ...prev.filter((p) => p.id !== artifact.id)].slice(0, 60));
     setActiveArtifact(artifact);
-    setStudioOpen(true);
+    if (artifact.kind === "chart" || artifact.kind === "video") {
+      setStudioOpen(true);
+    }
   }, []);
 
   const handleUpdateArtifact = useCallback((updated: ChartBotArtifact) => {
@@ -217,7 +249,7 @@ export function ChartBotApp() {
       setMessages((prev) => [...prev, userMessage, loadingMessage]);
       setAttachments([]);
       setLoadingKind(intent);
-      if (intent !== "chat") setStudioOpen(true);
+      if (intent === "chart" || intent === "video") setStudioOpen(true);
       else setStudioOpen(false);
 
       try {
@@ -740,9 +772,38 @@ export function ChartBotApp() {
     );
   }, []);
 
+  const handleSelectSession = useCallback((session: ChatSession) => {
+    setActiveSessionId(session.id);
+    setMessages(session.messages);
+    const lastArt = [...session.messages].reverse().find((m) => m.artifact)?.artifact ?? null;
+    setActiveArtifact(lastArt);
+    setStudioOpen(false);
+  }, []);
+
+  const handleTogglePinSession = useCallback((id: string) => {
+    setSessions((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, pinned: !s.pinned } : s))
+    );
+  }, []);
+
+  const handleDeleteSession = useCallback(
+    (id: string) => {
+      setSessions((prev) => prev.filter((s) => s.id !== id));
+      if (activeSessionId === id) {
+        setActiveSessionId(null);
+        setMessages([]);
+        setActiveArtifact(null);
+        setStudioOpen(false);
+      }
+    },
+    [activeSessionId]
+  );
+
   const handleClearAll = async () => {
     await clearAllStoredData();
     setHistory([]);
+    setSessions([]);
+    setActiveSessionId(null);
     setMessages([]);
     setActiveArtifact(null);
     setStudioOpen(false);
@@ -754,91 +815,31 @@ export function ChartBotApp() {
 
   return (
     <div className="fixed inset-0 flex overflow-hidden bg-background text-foreground">
-      {/* Slim Left Command Rail */}
-      <aside className="w-[68px] sm:w-[76px] shrink-0 flex flex-col items-center justify-between py-3.5 border-r border-border/80 rail-surface z-30">
-        {/* Top brand + mode icons */}
-        <div className="flex flex-col items-center gap-3 w-full">
-          <button
-            onClick={handleNewChat}
-            title="Orbyntra Home"
-            className="w-10 h-10 rounded-2xl brand-gradient flex items-center justify-center text-white shadow-md hover:scale-105 transition-transform"
-          >
-            <StarMark className="w-5 h-5" />
-          </button>
-
-          <div className="w-7 h-px bg-border" />
-
-          <nav className="flex flex-col items-center gap-1.5 w-full px-2">
-            {RAIL_MODES.map((item) => {
-              const Icon = item.icon;
-              const active = mode === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    setMode(item.id);
-                    if (window.matchMedia("(max-width: 1023px)").matches) setStudioOpen(false);
-                  }}
-                  title={item.label}
-                  className={cn(
-                    "relative w-12 h-12 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all",
-                    active
-                      ? "bg-accent text-primary shadow-sm"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                  )}
-                >
-                  {active && (
-                    <span className="absolute -left-2 top-2 bottom-2 w-0.5 rounded-full brand-gradient" />
-                  )}
-                  <Icon className="w-4 h-4" />
-                  <span className="text-[8px] leading-none font-medium">{item.label}</span>
-                </button>
-              );
-            })}
-
-            <button
-              onClick={() => setLibraryOpen((o) => !o)}
-              title="Library / History"
-              className={cn(
-                "relative w-10 h-10 rounded-xl flex items-center justify-center transition-all mt-1",
-                libraryOpen
-                  ? "bg-accent text-primary"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              )}
-            >
-              <History className="w-[18px] h-[18px]" />
-              {history.length > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-primary" />
-              )}
-            </button>
-          </nav>
-        </div>
-
-        {/* Bottom utility icons */}
-        <div className="flex flex-col items-center gap-1.5 w-full px-2">
-          <button
-            onClick={() => setAboutDialogOpen(true)}
-            title="About Orbyntra"
-            className="w-10 h-10 rounded-xl flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-          >
-            <Info className="w-[18px] h-[18px]" />
-          </button>
-
-          {mounted && (
-            <button
-              onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-              title="Toggle light/dark theme"
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-            >
-              {resolvedTheme === "dark" ? (
-                <Sun className="w-[18px] h-[18px]" />
-              ) : (
-                <Moon className="w-[18px] h-[18px]" />
-              )}
-            </button>
-          )}
-        </div>
-      </aside>
+      {/* ChatGPT-style Left Sidebar */}
+      <ChatSidebar
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        sessions={sessions}
+        activeSessionId={activeSessionId}
+        mode={mode}
+        libraryCount={history.length}
+        mounted={mounted}
+        isDark={resolvedTheme === "dark"}
+        onNewChat={() => {
+          setActiveSessionId(null);
+          handleNewChat();
+        }}
+        onSelectMode={(m) => {
+          setMode(m);
+          if (window.matchMedia("(max-width: 1023px)").matches) setStudioOpen(false);
+        }}
+        onOpenLibrary={() => setLibraryOpen(true)}
+        onSelectSession={handleSelectSession}
+        onTogglePinSession={handleTogglePinSession}
+        onDeleteSession={handleDeleteSession}
+        onOpenAbout={() => setAboutDialogOpen(true)}
+        onToggleTheme={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+      />
 
       {/* Slide-over Library Drawer */}
       <HistorySidebar
@@ -860,6 +861,17 @@ export function ChartBotApp() {
         {/* Minimal Floating Header Bar */}
         <header className="h-14 shrink-0 flex items-center justify-between gap-2 px-4 sm:px-6">
           <div className="flex items-center gap-2.5 min-w-0">
+            {!sidebarOpen && (
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                title="Open sidebar"
+                aria-label="Open sidebar"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              >
+                <PanelLeftOpen className="w-4 h-4" />
+              </button>
+            )}
             <span className="font-bold tracking-tight text-[15px]">
               Orbyn<span className="brand-gradient-text">tra</span>
             </span>
@@ -878,31 +890,6 @@ export function ChartBotApp() {
               <span>Command</span>
               <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono">Ctrl+K</kbd>
             </button>
-            {(activeArtifact || studioOpen) && (
-              <button
-                onClick={() => setStudioOpen((s) => !s)}
-                aria-label={studioOpen ? "Back to chat" : "Open studio"}
-                title={studioOpen ? "Back to chat" : "Open studio"}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-all border",
-                  studioOpen
-                    ? "brand-gradient text-white border-transparent shadow-sm"
-                    : "border-border bg-card/80 text-foreground hover:border-primary/50"
-                )}
-              >
-                {studioOpen ? (
-                  <>
-                    <PanelRightClose className="w-3.5 h-3.5" />
-                  <span className="text-[11px] sm:text-xs">Chat</span>
-                  </>
-                ) : (
-                  <>
-                    <PanelRightOpen className="w-3.5 h-3.5 text-primary" />
-                  <span className="text-[11px] sm:text-xs">Studio</span>
-                  </>
-                )}
-              </button>
-            )}
 
             <button
               onClick={handleNewChat}
@@ -940,7 +927,11 @@ export function ChartBotApp() {
               onExportChat={handleExportChat}
               onSelectArtifact={(art) => {
                 setActiveArtifact(art);
-                setStudioOpen(true);
+                if (art.kind === "image" || art.kind === "edit") {
+                  setLightboxOpen(true);
+                } else {
+                  setStudioOpen(true);
+                }
               }}
               onQuickExample={handleQuickExample}
               onQuickOpenAttachment={handleQuickOpenAttachment}
@@ -966,6 +957,35 @@ export function ChartBotApp() {
       </main>
 
       <AboutDialog open={aboutDialogOpen} onClose={() => setAboutDialogOpen(false)} />
+
+      <ImageLightbox
+        artifact={
+          lightboxOpen && activeArtifact && (activeArtifact.kind === "image" || activeArtifact.kind === "edit")
+            ? activeArtifact
+            : null
+        }
+        onClose={() => setLightboxOpen(false)}
+        onUpdateArtifact={(updated) => handleUpdateArtifact(updated)}
+        onOpenFullEditor={(imageUrl, title) => {
+          const editArtifact: ImageEditArtifact = {
+            kind: "edit",
+            id: uid("edit"),
+            title: `Edited: ${title}`,
+            instruction: "Interactive photo editing",
+            originalUrl: imageUrl,
+            editedUrl: imageUrl,
+            params: { ...DEFAULT_EDIT_PARAMS },
+            mode: "demo",
+            provider: "Orbyntra Photo Editor",
+            appliedSummary: ["Ready to edit"],
+            createdAt: new Date().toISOString(),
+          };
+          recordArtifact(editArtifact, `Edit ${title}`);
+          setStudioOpen(true);
+        }}
+        onAnimateAsVideo={handleAnimateAsVideo}
+        onNotify={notify}
+      />
 
       <CommandPalette
         open={commandOpen}

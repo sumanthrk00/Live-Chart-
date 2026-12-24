@@ -83,7 +83,7 @@ export function HistorySidebar({
         className="fixed inset-0 z-30 bg-black/40 backdrop-blur-[2px]"
       />
 
-      <aside className="fixed inset-y-3 left-[76px] right-3 sm:right-auto sm:w-[320px] z-40 flex flex-col rounded-3xl border border-border elevated-card overflow-hidden animate-rise">
+      <aside className="fixed inset-y-3 left-3 right-3 sm:right-auto sm:w-[320px] z-40 flex flex-col rounded-3xl border border-border elevated-card overflow-hidden animate-rise">
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3.5 border-b border-border/80">
           <div className="flex items-center gap-2">
