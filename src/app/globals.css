@@ -1,0 +1,178 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Warm Paper Ivory Light Mode */
+    --background: 45 29% 97%;          /* #FAF9F6 */
+    --foreground: 240 12% 10%;         /* #17171D */
+    --card: 0 0% 100%;                 /* #FFFFFF */
+    --card-foreground: 240 12% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 12% 10%;
+    --primary: 12 82% 55%;             /* #EB5939 coral-terracotta */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 40 20% 93%;           /* #F1EFEA */
+    --secondary-foreground: 240 10% 18%;
+    --muted: 40 20% 93%;
+    --muted-foreground: 240 6% 42%;
+    --accent: 18 90% 95%;
+    --accent-foreground: 12 80% 42%;
+    --destructive: 0 76% 52%;
+    --destructive-foreground: 0 0% 99%;
+    --border: 36 16% 87%;              /* #E3DFD7 */
+    --input: 36 16% 85%;
+    --ring: 12 82% 55%;
+    --radius: 0.9rem;
+    --rail-bg: #f3f1ec;
+    --surface-elevated: #ffffff;
+    --brand-start: #ef5b3c;
+    --brand-end: #f59e0b;
+  }
+
+  .dark {
+    /* Warm Obsidian & Champagne Amber Dark Mode */
+    --background: 240 15% 4.5%;        /* #0A0A0E */
+    --foreground: 40 20% 96%;          /* #F6F5F2 */
+    --card: 240 14% 7.5%;              /* #111117 */
+    --card-foreground: 40 20% 96%;
+    --popover: 240 14% 9%;             /* #14141C */
+    --popover-foreground: 40 20% 96%;
+    --primary: 13 92% 62%;             /* #F76B45 */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 240 12% 13%;          /* #1D1D25 */
+    --secondary-foreground: 40 16% 92%;
+    --muted: 240 12% 11.5%;            /* #191920 */
+    --muted-foreground: 240 8% 60%;    /* #9292A0 */
+    --accent: 16 40% 15%;
+    --accent-foreground: 20 96% 76%;
+    --destructive: 0 72% 54%;
+    --destructive-foreground: 0 0% 99%;
+    --border: 240 10% 15%;             /* #22222A */
+    --input: 240 10% 17%;
+    --ring: 13 92% 62%;
+    --rail-bg: #0e0e13;
+    --surface-elevated: #14141b;
+    --brand-start: #ff6b4a;
+    --brand-end: #f59e0b;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased selection:bg-[#FF6B4A]/25 selection:text-foreground;
+  }
+}
+
+.rail-surface {
+  background-color: var(--rail-bg);
+}
+
+.elevated-card {
+  background-color: var(--surface-elevated);
+  box-shadow: 0 10px 36px -14px rgba(0, 0, 0, 0.25), 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+}
+
+.brand-gradient {
+  background: linear-gradient(135deg, var(--brand-start), var(--brand-end));
+}
+
+.brand-gradient-text {
+  background: linear-gradient(125deg, #ff6b4a 0%, #f59e0b 60%, #fb7185 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Soft ambient studio mesh backdrop */
+.aurora-canvas {
+  background-color: hsl(var(--background));
+  background-image:
+    radial-gradient(ellipse 62% 45% at 50% -10%, rgba(255, 107, 74, 0.14), transparent 70%),
+    radial-gradient(ellipse 40% 35% at 88% 85%, rgba(245, 158, 11, 0.08), transparent 70%),
+    radial-gradient(ellipse 38% 35% at 12% 80%, rgba(99, 102, 241, 0.07), transparent 70%);
+}
+
+:root .aurora-canvas {
+  background-image:
+    radial-gradient(ellipse 65% 45% at 50% -10%, rgba(239, 91, 60, 0.10), transparent 70%),
+    radial-gradient(ellipse 40% 35% at 90% 88%, rgba(245, 158, 11, 0.08), transparent 70%);
+}
+
+/* Subtle fine grid for the framed studio card */
+.studio-frame {
+  background-color: hsl(var(--card));
+  background-image: radial-gradient(hsl(var(--foreground) / 0.05) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Compatibility aliases kept clean */
+.chatgo-mint {
+  color: hsl(var(--primary));
+}
+
+.chatgo-panel {
+  background-color: var(--rail-bg);
+}
+
+/* Transparency checkerboard */
+.checkerboard {
+  background-color: #eceae4;
+  background-image:
+    linear-gradient(45deg, #d6d3cb 25%, transparent 25%),
+    linear-gradient(-45deg, #d6d3cb 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #d6d3cb 75%),
+    linear-gradient(-45deg, transparent 75%, #d6d3cb 75%);
+  background-size: 18px 18px;
+  background-position: 0 0, 0 9px, 9px -9px, -9px 0px;
+}
+
+.dark .checkerboard {
+  background-color: #15151d;
+  background-image:
+    linear-gradient(45deg, #21212c 25%, transparent 25%),
+    linear-gradient(-45deg, #21212c 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #21212c 75%),
+    linear-gradient(-45deg, transparent 75%, #21212c 75%);
+}
+
+@keyframes rise-soft {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-rise {
+  animation: rise-soft 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: hsl(var(--border));
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 0.4);
+}

@@ -1,0 +1,179 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { generateDemoImageDataUrl } from "@/lib/image-demo";
+import { saveMediaFile } from "@/lib/server-storage";
+import { uid } from "@/lib/utils";
+import type { ImageArtifact } from "@/types/chartbot";
+
+const requestSchema = z.object({
+  prompt: z.string().min(1),
+  aspectRatio: z.enum(["16:9", "1:1", "4:3", "9:16"]).optional(),
+});
+
+const ASPECT_DIMS: Record<string, { w: number; h: number }> = {
+  "16:9": { w: 1024, h: 576 },
+  "1:1": { w: 800, h: 800 },
+  "4:3": { w: 960, h: 720 },
+  "9:16": { w: 576, h: 1024 },
+};
+
+async function tryGeminiImage(prompt: string): Promise<{ url: string; provider: string } | null> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+
+  const model = process.env.GEMINI_IMAGE_MODEL?.trim() || "gemini-2.5-flash-image";
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: `Generate an image: ${prompt}` }] }],
+        generationConfig: {
+          responseModalities: ["TEXT", "IMAGE"],
+        },
+      }),
+    }
+  );
+
+  if (!res.ok) return null;
+  const json = await res.json();
+  const parts = json?.candidates?.[0]?.content?.parts ?? [];
+  for (const part of parts) {
+    if (part?.inlineData?.data && part?.inlineData?.mimeType?.startsWith("image/")) {
+      const ext = part.inlineData.mimeType.includes("jpeg") ? "jpg" : "png";
+      const buf = Buffer.from(part.inlineData.data, "base64");
+      const url = await saveMediaFile(`${uid("img")}.${ext}`, buf);
+      return { url, provider: `Google Gemini (${model})` };
+    }
+  }
+  return null;
+}
+
+async function tryHuggingFaceImage(prompt: string): Promise<{ url: string; provider: string } | null> {
+  const token = process.env.HF_API_TOKEN?.trim();
+  if (!token) return null;
+
+  const model = process.env.HF_IMAGE_MODEL?.trim() || "black-forest-labs/FLUX.1-schnell";
+  const res = await fetch(`https://api-inference.huggingface.co/models/${model}`, {
+    method: "POST",
+    signal: AbortSignal.timeout(20000),
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ inputs: prompt }),
+  });
+
+  if (!res.ok) return null;
+  const contentType = res.headers.get("content-type") || "";
+  if (!contentType.startsWith("image/")) return null;
+  const arrayBuf = await res.arrayBuffer();
+  const ext = contentType.includes("jpeg") ? "jpg" : "png";
+  const url = await saveMediaFile(`${uid("hf")}.${ext}`, Buffer.from(arrayBuf));
+  return { url, provider: `Hugging Face (${model})` };
+}
+
+async function tryPollinationsImage(
+  prompt: string,
+  width: number,
+  height: number
+): Promise<{ url: string; provider: string } | null> {
+  const seed = Math.floor(Math.random() * 1_000_000);
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${width}&height=${height}&nologo=true&seed=${seed}`;
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(22000),
+    headers: { "User-Agent": "ChartBot/2.0" },
+  });
+  if (!res.ok) return null;
+  const contentType = res.headers.get("content-type") || "";
+  if (!contentType.startsWith("image/")) return null;
+  const arrayBuf = await res.arrayBuffer();
+  if (arrayBuf.byteLength < 2000) return null;
+  const ext = contentType.includes("png") ? "png" : "jpg";
+  const localUrl = await saveMediaFile(`${uid("ai")}.${ext}`, Buffer.from(arrayBuf));
+  return { url: localUrl, provider: "Pollinations AI (Free Live)" };
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const parsed = requestSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Please provide a valid image prompt." },
+        { status: 400 }
+      );
+    }
+
+    const { prompt, aspectRatio = "16:9" } = parsed.data;
+    const dims = ASPECT_DIMS[aspectRatio] ?? ASPECT_DIMS["16:9"];
+    const title = prompt
+      .replace(/^(generate|create|make|draw|paint|show)\s+(an?\s+)?(image|picture|photo|artwork|illustration)\s*(of)?\s*/i, "")
+      .replace(/^(a|an|the)\s+/i, "")
+      .trim()
+      .slice(0, 56);
+    const displayTitle = title ? title.charAt(0).toUpperCase() + title.slice(1) : "Generated Artwork";
+
+    let liveResult: { url: string; provider: string } | null = null;
+    try {
+      liveResult =
+        (await tryGeminiImage(prompt)) ||
+        (await tryHuggingFaceImage(prompt)) ||
+        (await tryPollinationsImage(prompt, dims.w, dims.h));
+    } catch {
+      liveResult = null;
+    }
+
+    if (liveResult) {
+      const artifact: ImageArtifact = {
+        kind: "image",
+        id: uid("img"),
+        title: displayTitle,
+        prompt,
+        imageUrl: liveResult.url,
+        aspectRatio,
+        width: dims.w,
+        height: dims.h,
+        styleTag: "AI Generated",
+        mode: "live",
+        provider: liveResult.provider,
+        createdAt: new Date().toISOString(),
+      };
+      return NextResponse.json({
+        artifact,
+        message: `Generated **"${displayTitle}"** using **${liveResult.provider}**. You can download it as PNG, edit it, or animate it into a video!`,
+      });
+    }
+
+    // Offline fallback: high-res prompt-aware procedural artwork
+    const demo = generateDemoImageDataUrl(prompt, dims.w, dims.h);
+    const artifact: ImageArtifact = {
+      kind: "image",
+      id: uid("img"),
+      title: displayTitle,
+      prompt,
+      imageUrl: demo.dataUrl,
+      aspectRatio,
+      width: dims.w,
+      height: dims.h,
+      styleTag: demo.styleTag,
+      mode: "demo",
+      provider: "ChartBot Local Art Studio",
+      note: "Offline fallback artwork shown. Check internet access or add HF_API_TOKEN / billing-enabled GEMINI_API_KEY in .env.local.",
+      createdAt: new Date().toISOString(),
+    };
+
+    return NextResponse.json({
+      artifact,
+      message: `Generated a ${demo.styleTag} artwork preview for **"${displayTitle}"**.`,
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to generate image." },
+      { status: 500 }
+    );
+  }
+}

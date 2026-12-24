@@ -1,0 +1,126 @@
+"use client";
+
+import React, { useState } from "react";
+import { Download, Film, Wand2, Maximize2, Minimize2, Info } from "lucide-react";
+import type { ImageArtifact } from "@/types/chartbot";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { downloadDataUrl, slugifyFilename } from "@/lib/utils";
+
+interface ImageStudioProps {
+  artifact: ImageArtifact;
+  onSendToEditor: (imageUrl: string, title: string) => void;
+  onAnimateAsVideo: (imageUrl: string, title: string) => void;
+  onNotify: (msg: string, tone?: "success" | "error") => void;
+}
+
+async function rasterizeToPng(url: string, width: number, height: number): Promise<string> {
+  if (!url.startsWith("data:image/svg+xml")) return url;
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return reject(new Error("Canvas unavailable"));
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve(canvas.toDataURL("image/png"));
+    };
+    img.onerror = () => reject(new Error("Could not rasterize artwork"));
+    img.src = url;
+  });
+}
+
+export function ImageStudio({
+  artifact,
+  onSendToEditor,
+  onAnimateAsVideo,
+  onNotify,
+}: ImageStudioProps) {
+  const [zoomed, setZoomed] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+
+  const handleDownload = async () => {
+    setDownloading(true);
+    try {
+      const pngUrl = await rasterizeToPng(artifact.imageUrl, artifact.width, artifact.height);
+      downloadDataUrl(pngUrl, `${slugifyFilename(artifact.title)}.png`);
+      onNotify("Image downloaded as PNG.", "success");
+    } catch (e) {
+      onNotify(e instanceof Error ? e.message : "Download failed.", "error");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-full gap-4 p-4 sm:p-5 overflow-y-auto animate-fade-in">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-lg font-semibold tracking-tight truncate">{artifact.title}</h2>
+            <Badge variant={artifact.mode === "live" ? "live" : "demo"}>
+              {artifact.mode === "live" ? "Live AI" : "Demo Mode"}
+            </Badge>
+            {artifact.styleTag && <Badge variant="secondary">{artifact.styleTag}</Badge>}
+          </div>
+          <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
+            {artifact.prompt}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => onSendToEditor(artifact.imageUrl, artifact.title)}
+          >
+            <Wand2 className="w-3.5 h-3.5" />
+            Edit Image
+          </Button>
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => onAnimateAsVideo(artifact.imageUrl, artifact.title)}
+          >
+            <Film className="w-3.5 h-3.5" />
+            Animate
+          </Button>
+          <Button variant="outline" size="icon-sm" onClick={() => setZoomed((z) => !z)} title="Toggle fit/zoom">
+            {zoomed ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </Button>
+          <Button size="xs" onClick={handleDownload} disabled={downloading}>
+            <Download className="w-3.5 h-3.5" />
+            {downloading ? "Exporting..." : "PNG"}
+          </Button>
+        </div>
+      </div>
+
+      {/* Image Canvas */}
+      <div className="relative flex-1 min-h-[300px] flex items-center justify-center rounded-2xl border border-border bg-muted/30 overflow-hidden p-3">
+        <img
+          src={artifact.imageUrl}
+          alt={artifact.prompt}
+          onClick={() => setZoomed((z) => !z)}
+          className={`rounded-xl shadow-lg transition-transform duration-300 cursor-zoom-in ${
+            zoomed ? "max-w-none scale-125 cursor-zoom-out" : "max-h-full max-w-full object-contain"
+          }`}
+        />
+        <span className="absolute bottom-3 right-3 rounded-full bg-background/80 backdrop-blur px-2.5 py-1 text-[10px] font-mono border border-border text-muted-foreground">
+          {artifact.width}×{artifact.height} · {artifact.aspectRatio}
+        </span>
+      </div>
+
+      {/* Provider / Demo notice */}
+      {artifact.note && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/25 bg-amber-500/8 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+          <Info className="w-4 h-4 shrink-0 mt-0.5" />
+          <p>{artifact.note}</p>
+        </div>
+      )}
+    </div>
+  );
+}

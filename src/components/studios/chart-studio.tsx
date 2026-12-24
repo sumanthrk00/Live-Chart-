@@ -1,0 +1,421 @@
+"use client";
+
+import React, { useMemo, useRef, useState } from "react";
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  LineChart,
+  Line,
+  AreaChart,
+  Area,
+  PieChart,
+  Pie,
+  Cell,
+  ScatterChart,
+  Scatter,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from "recharts";
+import { useTheme } from "next-themes";
+import {
+  BarChart3,
+  LineChart as LineIcon,
+  AreaChart as AreaIcon,
+  PieChart as PieIcon,
+  ScatterChart as ScatterIcon,
+  Download,
+  FileCode2,
+  FileSpreadsheet,
+  Table2,
+  Copy,
+  Check,
+  Sparkles,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import type { ChartArtifact, ChartType } from "@/types/chartbot";
+import { CHART_PALETTE, computeInsights } from "@/lib/chart-parser";
+import { exportChartAsCsv, exportChartAsPng, exportChartAsSvg } from "@/lib/chart-export";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+
+interface ChartStudioProps {
+  artifact: ChartArtifact;
+  onUpdate: (updated: ChartArtifact) => void;
+  onNotify: (msg: string, tone?: "success" | "error") => void;
+}
+
+const CHART_TYPES: { id: ChartType; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: "bar", label: "Bar", icon: BarChart3 },
+  { id: "line", label: "Line", icon: LineIcon },
+  { id: "area", label: "Area", icon: AreaIcon },
+  { id: "pie", label: "Pie", icon: PieIcon },
+  { id: "scatter", label: "Scatter", icon: ScatterIcon },
+];
+
+export function ChartStudio({ artifact, onUpdate, onNotify }: ChartStudioProps) {
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
+  const chartContainerRef = useRef<HTMLDivElement | null>(null);
+  const [showData, setShowData] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [exporting, setExporting] = useState<string | null>(null);
+
+  const axisColor = isDark ? "#94a3b8" : "#64748b";
+  const gridColor = isDark ? "rgba(148,163,184,0.14)" : "rgba(100,116,139,0.18)";
+  const tooltipStyle = useMemo(
+    () => ({
+      backgroundColor: isDark ? "#0f172a" : "#ffffff",
+      border: `1px solid ${isDark ? "#1e293b" : "#e2e8f0"}`,
+      borderRadius: "10px",
+      color: isDark ? "#f8fafc" : "#0f172a",
+      boxShadow: "0 10px 25px -5px rgba(0,0,0,0.2)",
+      fontSize: "12px",
+    }),
+    [isDark]
+  );
+
+  const handleTypeChange = (chartType: ChartType) => {
+    onUpdate({
+      ...artifact,
+      chartType,
+      yKey: chartType === "scatter" ? artifact.series[0]?.key : undefined,
+    });
+  };
+
+  const handleExportPng = async () => {
+    if (!chartContainerRef.current) return;
+    setExporting("png");
+    try {
+      await exportChartAsPng(chartContainerRef.current, artifact.title, isDark);
+      onNotify("Chart exported as high-res PNG.", "success");
+    } catch (e) {
+      onNotify(e instanceof Error ? e.message : "PNG export failed.", "error");
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const handleExportSvg = () => {
+    if (!chartContainerRef.current) return;
+    try {
+      exportChartAsSvg(chartContainerRef.current, artifact.title);
+      onNotify("Chart exported as vector SVG.", "success");
+    } catch (e) {
+      onNotify(e instanceof Error ? e.message : "SVG export failed.", "error");
+    }
+  };
+
+  const handleExportCsv = () => {
+    exportChartAsCsv(artifact);
+    onNotify("Data exported as CSV.", "success");
+  };
+
+  const handleCopyJson = async () => {
+    await navigator.clipboard.writeText(JSON.stringify(artifact.data, null, 2));
+    setCopied(true);
+    onNotify("Chart JSON copied to clipboard.", "success");
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  const updateCell = (rowIndex: number, key: string, rawVal: string) => {
+    const isSeriesCol = artifact.series.some((s) => s.key === key);
+    const nextData = artifact.data.map((row, idx) => {
+      if (idx !== rowIndex) return row;
+      const num = Number(rawVal);
+      return {
+        ...row,
+        [key]: isSeriesCol && Number.isFinite(num) && rawVal.trim() !== "" ? num : rawVal,
+      };
+    });
+    onUpdate({
+      ...artifact,
+      data: nextData,
+      insights: computeInsights(nextData, artifact.xKey, artifact.series),
+    });
+  };
+
+  const addRow = () => {
+    const newRow: Record<string, string | number> = {
+      [artifact.xKey]: `Item ${artifact.data.length + 1}`,
+    };
+    for (const s of artifact.series) newRow[s.key] = 0;
+    const nextData = [...artifact.data, newRow];
+    onUpdate({
+      ...artifact,
+      data: nextData,
+      insights: computeInsights(nextData, artifact.xKey, artifact.series),
+    });
+  };
+
+  const removeRow = (idx: number) => {
+    if (artifact.data.length <= 1) return;
+    const nextData = artifact.data.filter((_, i) => i !== idx);
+    onUpdate({
+      ...artifact,
+      data: nextData,
+      insights: computeInsights(nextData, artifact.xKey, artifact.series),
+    });
+  };
+
+  const primarySeries = artifact.series[0];
+
+  return (
+    <div className="flex flex-col h-full gap-4 p-4 sm:p-5 overflow-y-auto animate-fade-in">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-lg font-semibold tracking-tight truncate">
+              {artifact.title}
+            </h2>
+            <Badge variant={artifact.mode === "live" ? "live" : "demo"}>
+              {artifact.mode === "live" ? "Gemini Live" : "Local Engine"}
+            </Badge>
+          </div>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {artifact.subtitle || artifact.sourceLabel || `${artifact.data.length} records`}
+          </p>
+        </div>
+
+        {/* Export actions */}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <Button variant="outline" size="xs" onClick={() => setShowData((v) => !v)}>
+            <Table2 className="w-3.5 h-3.5" />
+            {showData ? "Hide Data" : "Data"}
+          </Button>
+          <Button variant="outline" size="xs" onClick={handleCopyJson}>
+            {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+            JSON
+          </Button>
+          <Button variant="outline" size="xs" onClick={handleExportCsv}>
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            CSV
+          </Button>
+          <Button variant="outline" size="xs" onClick={handleExportSvg}>
+            <FileCode2 className="w-3.5 h-3.5" />
+            SVG
+          </Button>
+          <Button size="xs" onClick={handleExportPng} disabled={exporting === "png"}>
+            <Download className="w-3.5 h-3.5" />
+            {exporting === "png" ? "Saving..." : "PNG"}
+          </Button>
+        </div>
+      </div>
+
+      {/* Chart type switcher */}
+      <div className="flex items-center gap-1 p-1 rounded-xl bg-muted/70 border border-border w-fit">
+        {CHART_TYPES.map((t) => {
+          const Icon = t.icon;
+          const active = artifact.chartType === t.id;
+          return (
+            <button
+              key={t.id}
+              onClick={() => handleTypeChange(t.id)}
+              className={cn(
+                "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all",
+                active
+                  ? "bg-background text-foreground shadow-sm border border-border"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Interactive Recharts Canvas */}
+      <div
+        ref={chartContainerRef}
+        className="relative flex-1 min-h-[320px] rounded-2xl border border-border bg-card p-4 shadow-sm"
+      >
+        <ResponsiveContainer width="100%" height="100%">
+          {artifact.chartType === "bar" ? (
+            <BarChart data={artifact.data} margin={{ top: 12, right: 20, left: 4, bottom: 8 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+              <XAxis dataKey={artifact.xKey} stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
+              <YAxis stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: isDark ? "rgba(99,102,241,0.1)" : "rgba(99,102,241,0.06)" }} />
+              {artifact.series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
+              {artifact.series.map((s) => (
+                <Bar
+                  key={s.key}
+                  dataKey={s.key}
+                  name={s.label}
+                  fill={s.color}
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={56}
+                />
+              ))}
+            </BarChart>
+          ) : artifact.chartType === "line" ? (
+            <LineChart data={artifact.data} margin={{ top: 12, right: 20, left: 4, bottom: 8 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+              <XAxis dataKey={artifact.xKey} stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
+              <YAxis stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
+              <Tooltip contentStyle={tooltipStyle} />
+              {artifact.series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
+              {artifact.series.map((s) => (
+                <Line
+                  key={s.key}
+                  type="monotone"
+                  dataKey={s.key}
+                  name={s.label}
+                  stroke={s.color}
+                  strokeWidth={2.5}
+                  dot={{ r: 4, fill: s.color }}
+                  activeDot={{ r: 6 }}
+                />
+              ))}
+            </LineChart>
+          ) : artifact.chartType === "area" ? (
+            <AreaChart data={artifact.data} margin={{ top: 12, right: 20, left: 4, bottom: 8 }}>
+              <defs>
+                {artifact.series.map((s) => (
+                  <linearGradient key={s.key} id={`grad_${s.key}`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor={s.color} stopOpacity={0.35} />
+                    <stop offset="95%" stopColor={s.color} stopOpacity={0.02} />
+                  </linearGradient>
+                ))}
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+              <XAxis dataKey={artifact.xKey} stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
+              <YAxis stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
+              <Tooltip contentStyle={tooltipStyle} />
+              {artifact.series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
+              {artifact.series.map((s) => (
+                <Area
+                  key={s.key}
+                  type="monotone"
+                  dataKey={s.key}
+                  name={s.label}
+                  stroke={s.color}
+                  strokeWidth={2.2}
+                  fill={`url(#grad_${s.key})`}
+                />
+              ))}
+            </AreaChart>
+          ) : artifact.chartType === "pie" ? (
+            <PieChart>
+              <Tooltip contentStyle={tooltipStyle} />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
+              <Pie
+                data={artifact.data}
+                dataKey={primarySeries?.key || "value"}
+                nameKey={artifact.xKey}
+                cx="50%"
+                cy="50%"
+                innerRadius="42%"
+                outerRadius="76%"
+                paddingAngle={2}
+                label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
+              >
+                {artifact.data.map((_, idx) => (
+                  <Cell key={idx} fill={CHART_PALETTE[idx % CHART_PALETTE.length]} />
+                ))}
+              </Pie>
+            </PieChart>
+          ) : (
+            <ScatterChart margin={{ top: 12, right: 20, left: 4, bottom: 8 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
+              <XAxis
+                type={typeof artifact.data[0]?.[artifact.xKey] === "number" ? "number" : "category"}
+                dataKey={artifact.xKey}
+                name={artifact.xKey}
+                stroke={axisColor}
+                fontSize={12}
+              />
+              <YAxis
+                type="number"
+                dataKey={artifact.yKey || primarySeries?.key || "value"}
+                name={primarySeries?.label || "Value"}
+                stroke={axisColor}
+                fontSize={12}
+              />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ strokeDasharray: "3 3" }} />
+              <Scatter
+                name={primarySeries?.label || "Data Points"}
+                data={artifact.data}
+                fill={primarySeries?.color || CHART_PALETTE[0]}
+              />
+            </ScatterChart>
+          )}
+        </ResponsiveContainer>
+      </div>
+
+      {/* Insight summary */}
+      {artifact.insights && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-xs leading-relaxed">
+          <Sparkles className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+          <p className="text-foreground/90">{artifact.insights}</p>
+        </div>
+      )}
+
+      {/* Editable inline Data Table */}
+      {showData && (
+        <div className="rounded-xl border border-border bg-card overflow-hidden">
+          <div className="flex items-center justify-between px-3.5 py-2 border-b border-border bg-muted/40">
+            <span className="text-xs font-medium">Editable Dataset ({artifact.data.length} rows)</span>
+            <Button variant="ghost" size="xs" onClick={addRow}>
+              <Plus className="w-3.5 h-3.5" />
+              Add Row
+            </Button>
+          </div>
+          <div className="overflow-x-auto max-h-56">
+            <table className="w-full text-xs">
+              <thead className="bg-muted/30 text-muted-foreground sticky top-0">
+                <tr>
+                  <th className="text-left px-3 py-2 font-medium">{artifact.xKey}</th>
+                  {artifact.series.map((s) => (
+                    <th key={s.key} className="text-left px-3 py-2 font-medium">
+                      {s.label}
+                    </th>
+                  ))}
+                  <th className="w-9" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {artifact.data.map((row, idx) => (
+                  <tr key={idx} className="hover:bg-muted/20">
+                    <td className="px-2 py-1.5">
+                      <input
+                        className="w-full bg-transparent px-1.5 py-1 rounded border border-transparent focus:border-ring focus:outline-none"
+                        value={String(row[artifact.xKey] ?? "")}
+                        onChange={(e) => updateCell(idx, artifact.xKey, e.target.value)}
+                      />
+                    </td>
+                    {artifact.series.map((s) => (
+                      <td key={s.key} className="px-2 py-1.5">
+                        <input
+                          className="w-full bg-transparent px-1.5 py-1 rounded border border-transparent focus:border-ring focus:outline-none font-mono"
+                          value={String(row[s.key] ?? "")}
+                          onChange={(e) => updateCell(idx, s.key, e.target.value)}
+                        />
+                      </td>
+                    ))}
+                    <td className="px-2 py-1.5 text-right">
+                      <button
+                        onClick={() => removeRow(idx)}
+                        className="p-1 text-muted-foreground hover:text-destructive transition-colors"
+                        title="Remove row"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
