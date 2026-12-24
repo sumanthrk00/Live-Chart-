@@ -408,7 +408,7 @@ export function ChatPanel({
             <div className="text-center animate-rise mb-7">
               <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card/80 px-3.5 py-1 text-[11px] font-medium text-muted-foreground mb-5 shadow-sm">
                 <span className="w-1.5 h-1.5 rounded-full brand-gradient" />
-                Gemini AI · Live Images · Video Editor
+                Charts · Images · Photo & Video Studio
               </div>
               <h1 className="text-[clamp(32px,5vw,58px)] font-bold tracking-[-0.045em] leading-[1.06] text-foreground">
                 Think, visualize,{" "}
@@ -427,7 +427,7 @@ export function ChatPanel({
                 icon={MessageSquare}
                 tint="bg-amber-500/12 text-amber-500 border-amber-500/20"
                 title="Ask Anything"
-                desc="Live Gemini answers"
+                desc="Instant smart answers"
                 onClick={() => {
                   onModeChange("chat");
                   setInput("Explain how neural networks work in simple terms");

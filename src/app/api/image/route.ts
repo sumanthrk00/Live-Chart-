@@ -162,7 +162,7 @@ export async function POST(req: NextRequest) {
       styleTag: demo.styleTag,
       mode: "demo",
       provider: "ChartBot Local Art Studio",
-      note: "Offline fallback artwork shown. Check internet access or add HF_API_TOKEN / billing-enabled GEMINI_API_KEY in .env.local.",
+      note: "Offline fallback artwork shown. Please check your internet connection and try again.",
       createdAt: new Date().toISOString(),
     };
 

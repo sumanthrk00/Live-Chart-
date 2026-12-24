@@ -140,8 +140,8 @@ export async function POST(req: NextRequest) {
       note: sourceImageUrl
         ? "Animating your uploaded image with smooth cinematic camera motion. Click Download WebM to save a playable video file."
         : hasCustomFrame
-          ? "Generated a real AI scene frame and animated it with smooth cinematic camera motion. Click Download WebM to save! (Add FAL_KEY in .env.local for full frame-by-frame cloud video.)"
-          : "Demo Mode active. Click Download WebM to export a playable video file. Add FAL_KEY in .env.local for cloud AI video.",
+          ? "Generated a real AI scene frame and animated it with smooth cinematic camera motion. Click Export WebM to save!"
+          : "Animated preview ready. Click Export WebM to save a playable video file.",
       createdAt: new Date().toISOString(),
     };
 

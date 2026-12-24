@@ -12,7 +12,6 @@ import {
   Plus,
   Sun,
   Moon,
-  KeyRound,
   Info,
   PanelRightClose,
   PanelRightOpen,
@@ -26,7 +25,6 @@ import type {
   GenerationKind,
   HistoryItem,
   ImageEditArtifact,
-  ProviderStatus,
 } from "@/types/chartbot";
 import { detectIntent } from "@/lib/intent";
 import { createSampleEditableImageSvg } from "@/lib/image-demo";
@@ -43,7 +41,6 @@ import { cn, uid } from "@/lib/utils";
 import { HistorySidebar } from "@/components/history-sidebar";
 import { ChatPanel } from "@/components/chat-panel";
 import { PreviewPanel } from "@/components/preview-panel";
-import { StatusDialog } from "@/components/status-dialog";
 import { AboutDialog, StarMark } from "@/components/about-dialog";
 
 interface Toast {
@@ -70,9 +67,7 @@ export function ChartBotApp() {
 
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
-  const [statusDialogOpen, setStatusDialogOpen] = useState(false);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
-  const [providerStatus, setProviderStatus] = useState<ProviderStatus | null>(null);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [history, setHistory] = useState<HistoryItem[]>([]);
@@ -92,11 +87,6 @@ export function ChartBotApp() {
 
   useEffect(() => {
     setMounted(true);
-
-    fetch("/api/status")
-      .then((r) => r.json())
-      .then((data: ProviderStatus) => setProviderStatus(data))
-      .catch(() => {});
 
     Promise.all([loadHistory(), loadMessages()]).then(([savedHistory, savedMessages]) => {
       setHistory(savedHistory);
@@ -532,16 +522,6 @@ export function ChartBotApp() {
     notify("Cleared all history.", "success");
   };
 
-  const hasAnyLiveKey = Boolean(
-    providerStatus?.geminiConfigured ||
-      providerStatus?.groqConfigured ||
-      providerStatus?.openrouterConfigured ||
-      providerStatus?.openaiConfigured ||
-      providerStatus?.hfConfigured ||
-      providerStatus?.falConfigured ||
-      providerStatus?.replicateConfigured
-  );
-
   const modeTitle =
     RAIL_MODES.find((m) => m.id === mode)?.label ?? "Ask AI";
 
@@ -606,20 +586,6 @@ export function ChartBotApp() {
         {/* Bottom utility icons */}
         <div className="flex flex-col items-center gap-1.5 w-full px-2">
           <button
-            onClick={() => setStatusDialogOpen(true)}
-            title="API Provider Status"
-            className="relative w-10 h-10 rounded-xl flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-          >
-            <KeyRound className="w-[18px] h-[18px]" />
-            <span
-              className={cn(
-                "absolute bottom-2 right-2 w-2 h-2 rounded-full ring-2 ring-[var(--rail-bg)]",
-                hasAnyLiveKey ? "bg-emerald-500" : "bg-amber-400"
-              )}
-            />
-          </button>
-
-          <button
             onClick={() => setAboutDialogOpen(true)}
             title="About ChartBot"
             className="w-10 h-10 rounded-xl flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
@@ -669,18 +635,6 @@ export function ChartBotApp() {
             <span className="text-xs font-medium text-muted-foreground truncate">
               {modeTitle}
             </span>
-            <button
-              onClick={() => setStatusDialogOpen(true)}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-border bg-card/70 px-2.5 py-0.5 text-[10.5px] font-medium text-muted-foreground hover:text-foreground transition-colors"
-            >
-              <span
-                className={cn(
-                  "w-1.5 h-1.5 rounded-full",
-                  hasAnyLiveKey ? "bg-emerald-500" : "bg-amber-400"
-                )}
-              />
-              {hasAnyLiveKey ? "Gemini Live" : "Free Mode"}
-            </button>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -764,11 +718,6 @@ export function ChartBotApp() {
         </div>
       </main>
 
-      <StatusDialog
-        open={statusDialogOpen}
-        status={providerStatus}
-        onClose={() => setStatusDialogOpen(false)}
-      />
       <AboutDialog open={aboutDialogOpen} onClose={() => setAboutDialogOpen(false)} />
 
       {toast && (

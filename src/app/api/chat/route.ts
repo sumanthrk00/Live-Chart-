@@ -446,9 +446,9 @@ async function buildSmartFallbackReply(
   if (/\b(api key|env\.local|connect ai|gemini|groq|openai|openrouter)\b/.test(lower) && !/\bwhat is (gemini|openai|groq)\b/.test(lower)) {
     return {
       mode: "demo",
-      provider: "ChartBot Local Assistant",
+      provider: "ChartBot Assistant",
       reply:
-        "To connect a live LLM to ChartBot:\n\n1. Open `.env.local` in your project root.\n2. Add **any one** valid key:\n   - `GEMINI_API_KEY` (free tier at https://aistudio.google.com/apikey)\n   - `GROQ_API_KEY` (free tier at https://console.groq.com/keys)\n   - `OPENROUTER_API_KEY` (free models at https://openrouter.ai/keys)\n   - `OPENAI_API_KEY` (requires active credits)\n3. Restart `npm run dev`.\n\nEven without paid credits, ChartBot now answers factual questions via **Free Wikipedia / Dictionary / DuckDuckGo** lookup.",
+        "I'm **ChartBot**! Ask me any question, calculate math expressions, generate charts, create images, edit photos, or generate and edit videos right here.",
     };
   }
 
@@ -481,16 +481,12 @@ async function buildSmartFallbackReply(
     }
   }
 
-  // Final helpful response if all live APIs & free knowledge lookups failed
-  const errDetail =
-    errors.length > 0
-      ? `\n\nProvider status:\n${errors.map((e) => `- **${e.provider}** (HTTP ${e.status}): ${e.detail}`).join("\n")}`
-      : "";
-
+  // Final helpful response if all lookups failed
+  void errors;
   return {
     mode: "demo",
-    provider: "ChartBot Local Assistant",
-    reply: `I couldn't find a direct encyclopedia entry for *"${trimmed}"*.${errDetail}\n\nTry rephrasing with a shorter topic (e.g. \`What is Java?\`, \`Explain photosynthesis\`), or add a free **\`GEMINI_API_KEY\`** (https://aistudio.google.com/apikey) or **\`GROQ_API_KEY\`** (https://console.groq.com/keys) in \`.env.local\` and restart \`npm run dev\` for full AI answers to any question.`,
+    provider: "ChartBot Assistant",
+    reply: `I couldn't find a direct answer for *"${trimmed}"*. Try rephrasing with a shorter or clearer question (for example: \`What is Java?\`, \`Explain photosynthesis\`, or \`25 * 48 + 100\`).`,
   };
 }
 

@@ -96,7 +96,7 @@ export async function POST(req: NextRequest) {
       provider: "ChartBot Canvas Image Studio",
       params,
       appliedSummary: summary,
-      note: "Real client-side pixel processing applied in Demo Mode. Add GEMINI_API_KEY in .env.local for generative object add/remove edits.",
+      note: "Real client-side pixel processing applied. Use the presets or sliders to fine-tune your edit.",
       message: `Applied edits: ${summary.join(", ")}. You can fine-tune every slider in the preview panel and download the transparent PNG.`,
     });
   } catch (err) {

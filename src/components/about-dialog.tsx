@@ -55,13 +55,13 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
         <div className="mt-5 space-y-2 text-left">
           <AboutItem
             icon={Sparkles}
-            title="Live AI Answers"
-            desc="Google Gemini 3.5 Flash Lite + free live knowledge fallback"
+            title="Smart Q&A Assistant"
+            desc="Answers questions, explains concepts, and solves math cleanly"
           />
           <AboutItem
             icon={BarChart3}
             title="Charts & Image Studio"
-            desc="Interactive Recharts, Pollinations AI images & Canvas editor"
+            desc="Interactive charts, image generation, and Canvas photo editing"
           />
           <AboutItem
             icon={Film}
