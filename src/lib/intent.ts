@@ -1,19 +1,42 @@
 import type { Attachment, GenerationKind, VideoScenePreset } from "@/types/chartbot";
 
+function isExplicitImageRequest(text: string): boolean {
+  const asksToCreate = /\b(generate|create|make|draw|paint|render|design|show|provide|give)\b/.test(text);
+  const namesVisual = /\b(image|picture|photo|photograph|illustration|artwork|drawing|portrait|visual|logo|poster|wallpaper)\b/.test(text);
+  const asksForLabeledDiagram = /\b(diagram|anatomy|illustration)\b/.test(text) &&
+    /\b(label|labeled|labelled|annotate|mark|identify)\b/.test(text);
+  const shorthandImage = namesVisual && /\b(of|showing|about)\b/.test(text);
+  return asksForLabeledDiagram || (asksToCreate && namesVisual) || shorthandImage;
+}
+
 export function detectIntent(
   prompt: string,
   attachments: Attachment[] = [],
   explicitMode: GenerationKind | "auto" = "auto"
 ): GenerationKind {
-  if (explicitMode !== "auto") return explicitMode;
-
   const text = prompt.trim().toLowerCase();
   const hasTabular = attachments.some((a) => a.type === "csv" || a.type === "excel");
   const hasImage = attachments.some((a) => a.type === "image");
+  const hasPdf = attachments.some((a) => a.type === "pdf");
   const hasVideo = attachments.some((a) => a.type === "video");
+
+  const asksAboutAttachment = /\b(what(?:'s| is| does| can you)|describe|explain|read|analy[sz]e|identify|summari[sz]e|tell me|answer|extract|translate|is this|are these|who is|where is|when was|how many|how much|which)\b/i.test(text);
+  if (hasPdf || (hasImage && asksAboutAttachment)) return "chat";
+
+  const asksForExplanationWithDiagram = /\b(explain|describe|what is|how (?:does|do|is|are)|tell me|teach me)\b/.test(text) &&
+    /\b(diagram|visual|illustration)\b/.test(text);
+  if (asksForExplanationWithDiagram) return "chat";
+  if (!hasImage && !hasPdf && isExplicitImageRequest(text)) return "image";
+
+  if (explicitMode !== "auto") return explicitMode;
 
   if (hasTabular) return "chart";
   if (hasVideo) return "video";
+
+  // Anatomy diagram requests should produce an image, never a data chart/ER diagram.
+  if (/\b(heart|cardiac)\b/.test(text) && /\b(diagram|picture|image|illustration|show|draw|example|anatomy|structure|label|labeled|labelled|part)\b/.test(text)) {
+    return "image";
+  }
 
   // Explicit video creation or video editing request
   if (
@@ -29,7 +52,7 @@ export function detectIntent(
   // Image editing request (especially with an attached image)
   const editAction =
     /\b(edit|modify|remove background|remove the background|transparent|cut ?out|relight|recolor|change style|erase|blur|sharpen|grayscale|black and white|sepia|vintage|neon glow|brighten|darken|flip|mirror|vignette|invert|soft blue lighting)\b/;
-  if (hasImage && !/\b(what is|describe|explain|read|analyze|tell me about)\b/.test(text)) {
+  if (hasImage && !asksAboutAttachment) {
     return "edit";
   }
   if (/\b(edit this|uploaded image|make the background transparent|remove the background)\b/.test(text)) {
@@ -41,25 +64,13 @@ export function detectIntent(
 
   // Explicit chart / plot creation request
   const explicitChart =
-    /\b(create|make|generate|draw|show|plot|build|visualize)\s+(a|an|me)?\s*(bar|line|pie|donut|doughnut|area|scatter)?\s*(chart|graph|plot|diagram|histogram)\b/.test(
+    /\b(create|make|generate|draw|show|plot|build|visualize)\s+(a|an|me)?\s*(bar|line|pie|donut|doughnut|area|scatter)?\s*(chart|graph|plot|histogram)\b/.test(
       text
     ) ||
     /\b(bar|line|pie|donut|area|scatter)\s+(chart|graph|plot)\b/.test(text) ||
     /([a-zA-Z]{2,}\s*[:=]?\s*-?\d+(?:\.\d+)?\s*[,;]\s*){2,}/.test(prompt);
   if (explicitChart) {
     return "chart";
-  }
-
-  // Explicit image generation request (including shorthand like "image of a lion")
-  const explicitImage =
-    /\b(generate|create|make|draw|paint|render|design|show)\s+(a|an|me)?\s*(?:new\s+)?(image|picture|photo|photograph|illustration|artwork|drawing|portrait|logo|poster|wallpaper)\b/.test(
-      text
-    ) ||
-    /\b(image|picture|photo|illustration|drawing|wallpaper|logo)\s+(of|about|showing|for)\b/.test(
-      text
-    );
-  if (explicitImage) {
-    return "image";
   }
 
   // Everything else — general questions, Q&A, greetings, math, coding, explanations —

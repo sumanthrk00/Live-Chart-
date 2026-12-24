@@ -9,20 +9,37 @@ const messageSchema = z.object({
 const requestSchema = z.object({
   message: z.string().min(1),
   history: z.array(messageSchema).max(20).optional(),
+  attachments: z.array(z.object({
+    name: z.string().max(180),
+    type: z.enum(["image", "pdf"]),
+    mimeType: z.string().max(100),
+    dataUrl: z.string().max(12_000_000),
+  })).max(4).optional(),
 });
 
-const SYSTEM_PROMPT = `You are Orbyntra, a helpful, clear, and concise AI assistant inside an all-in-one studio app.
+type ChatAttachment = { name: string; type: "image" | "pdf"; mimeType: string; dataUrl: string };
+
+const SYSTEM_PROMPT = `You are Orbyntra, a helpful, clear, and concise AI assistant inside an all-in-one visual studio app.
 You can answer ANY general question (science, math, coding, writing, business, data analysis, everyday questions).
 You also live inside a studio where users can:
 - Generate interactive charts (bar, line, area, pie, scatter) from prompts or CSV/Excel uploads
 - Generate images from text prompts
-- Edit uploaded images (transparent background, soft blue lighting, filters)
-- Generate short 5-second videos from prompts or images
+- Edit uploaded images (transparent background, lighting, crop, rotate, text)
+- Generate and edit short videos with WebM export
 
 Formatting rules:
-- Be accurate, direct, and well-structured.
-- Use short paragraphs, bullet points, or fenced code blocks when helpful.
-- If the user asks something that could also be visualized, you can briefly mention they can ask you to "create a chart" or "generate an image".`;
+- Structure every conceptual, technical, "what is", "how does", process, comparison, or step-by-step answer cleanly with:
+  1. A clear, accurate human-readable explanation first (short paragraphs or bullet points).
+  2. A relevant Mermaid diagram in a \`\`\`mermaid fenced code block after the explanation.
+- Skip diagrams only for tiny greetings ("Hi") or single-number arithmetic.
+- For educational diagrams, use a simple flowchart to show the parts, stages, or relationships. Do not use an ER diagram or database schema unless the user explicitly asks for database modeling.
+- If the user asks for an image, picture, or labeled illustration, the app's image studio generates the visual. Do not substitute an ER diagram, chart, or Mermaid block for a requested image.
+- Mermaid syntax rules (MUST follow strictly so diagrams always render cleanly):
+  - Use ONLY: \`flowchart TD\`, \`flowchart LR\`, or \`sequenceDiagram\`.
+  - Keep it clean and readable: 4 to 8 nodes maximum.
+  - Always wrap node labels containing spaces, parentheses, colons, slashes, or punctuation in double quotes, e.g. \`A["Source Code (.java)"] --> B["Bytecode (.class)"]\`.
+  - Never put HTML tags like <br/> inside node labels.
+  - Do not use special characters inside node IDs (use A, B, C1, etc.).`;
 
 interface ChatResult {
   reply: string;
@@ -39,18 +56,27 @@ interface ProviderAttemptError {
 async function tryGemini(
   message: string,
   history: { role: "user" | "assistant"; content: string }[],
-  errors: ProviderAttemptError[]
+  errors: ProviderAttemptError[],
+  attachments: ChatAttachment[] = []
 ): Promise<ChatResult | null> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
 
   const model = process.env.GEMINI_TEXT_MODEL?.trim() || "gemini-3.5-flash-lite";
+  const attachmentParts = attachments.flatMap((attachment) => {
+    const match = attachment.dataUrl.match(/^data:([^;,]+);base64,(.+)$/);
+    if (!match) return [];
+    return [
+      { text: `Attached ${attachment.type === "pdf" ? "PDF document" : "image"}: ${attachment.name}` },
+      { inlineData: { mimeType: match[1] || attachment.mimeType, data: match[2] } },
+    ];
+  });
   const contents = [
     ...history.slice(-10).map((h) => ({
       role: h.role === "assistant" ? "model" : "user",
       parts: [{ text: h.content }],
     })),
-    { role: "user", parts: [{ text: message }] },
+    { role: "user", parts: [{ text: message }, ...attachmentParts] },
   ];
 
   const res = await fetch(
@@ -95,16 +121,26 @@ async function tryOpenAiCompatible(
     extraHeaders?: Record<string, string>;
     message: string;
     history: { role: "user" | "assistant"; content: string }[];
+    attachments?: ChatAttachment[];
   },
   errors: ProviderAttemptError[]
 ): Promise<ChatResult | null> {
   const key = options.apiKey?.trim();
   if (!key) return null;
 
+  const imageParts = (options.attachments ?? [])
+    .filter((attachment) => attachment.type === "image")
+    .map((attachment) => ({
+      type: "image_url",
+      image_url: { url: attachment.dataUrl, detail: "auto" },
+    }));
   const messages = [
     { role: "system", content: SYSTEM_PROMPT },
     ...options.history.slice(-10).map((h) => ({ role: h.role, content: h.content })),
-    { role: "user", content: options.message },
+    {
+      role: "user",
+      content: imageParts.length ? [{ type: "text", text: options.message }, ...imageParts] : options.message,
+    },
   ];
 
   const res = await fetch(options.url, {
@@ -306,6 +342,85 @@ async function tryFreeDictionary(topic: string): Promise<ChatResult | null> {
   };
 }
 
+const TOPIC_DIAGRAMS: Record<string, string> = {
+  heart: `flowchart LR
+  A["Body"] --> B["Venae cavae"]
+  B --> C["Right atrium and ventricle"]
+  C --> D["Lungs"]
+  D --> E["Left atrium and ventricle"]
+  E --> F["Aorta"]
+  F --> A`,
+  java: `flowchart LR
+  A["Java Code (.java)"] --> B["javac Compiler"]
+  B --> C["Bytecode (.class)"]
+  C --> D["JVM (Windows / Mac / Linux)"]
+  D --> E["Running App"]`,
+  python: `flowchart LR
+  A["Python Code (.py)"] --> B["Python Interpreter"]
+  B --> C["Bytecode (.pyc)"]
+  C --> D["Python Virtual Machine"]
+  D --> E["Output / Result"]`,
+  photosynthesis: `flowchart LR
+  A["Sunlight + Water + CO2"] --> B["Chloroplast (Leaf)"]
+  B --> C["Glucose (Energy)"]
+  B --> D["Oxygen (O2 Released)"]`,
+  "neural network": `flowchart LR
+  A["Input Layer"] --> B["Hidden Layer 1"]
+  B --> C["Hidden Layer 2"]
+  C --> D["Output Prediction"]`,
+  http: `sequenceDiagram
+  User->>Browser: Enter URL
+  Browser->>Server: HTTP Request (GET)
+  Server-->>Browser: HTTP Response (200 OK)
+  Browser-->>User: Render Page`,
+  git: `flowchart LR
+  A["Working Directory"] -->|"git add"| B["Staging Area"]
+  B -->|"git commit"| C["Local Repo"]
+  C -->|"git push"| D["Remote Repo"]`,
+  algorithm: `flowchart TD
+  A["Input Problem"] --> B["Step-by-Step Rules"]
+  B --> C["Decision / Loop"]
+  C --> D["Verified Output"]`,
+};
+
+function findTopicDiagram(topic: string, heading: string): string | null {
+  const hay = `${topic} ${heading}`.toLowerCase();
+  for (const k of Object.keys(TOPIC_DIAGRAMS)) {
+    if (hay.includes(k)) return TOPIC_DIAGRAMS[k];
+  }
+  return null;
+}
+
+function normalizeAssistantDiagrams(reply: string): string {
+  return reply.replace(/```mermaid\s*([\s\S]*?)```/gi, (block, raw: string) => {
+    const source = raw.trim();
+    if (!/^erDiagram\b/i.test(source)) return block;
+
+    const relations = source
+      .split(/\r?\n/)
+      .map((line) => line.match(/^\s*([A-Z][A-Z0-9_]*)\s+([|o{}<>.\-]{2,})\s+([A-Z][A-Z0-9_]*)(?:\s*:\s*(.+))?\s*$/i))
+      .filter((match): match is RegExpMatchArray => Boolean(match));
+    const labelFor = (value: string) => value.toLowerCase().replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
+    if (relations.length === 0) {
+      return "```mermaid\nflowchart TD\n  A[\"Main concept\"] --> B[\"Key parts\"]\n  B --> C[\"How the parts connect\"]\n```";
+    }
+
+    const entities = new Map<string, string>();
+    relations.forEach((relation) => {
+      entities.set(relation[1], labelFor(relation[1]));
+      entities.set(relation[3], labelFor(relation[3]));
+    });
+    const ids = new Map([...entities.keys()].map((name, index) => [name, `N${index}`]));
+    const nodes = [...entities.entries()].map(([name, label]) => `  ${ids.get(name)}[\"${label}\"]`);
+    const edges = relations.map((relation) => {
+      const label = relation[4]?.replace(/[\"|]/g, "").trim();
+      return `  ${ids.get(relation[1])} -->${label ? `|${label}|` : ""} ${ids.get(relation[3])}`;
+    });
+    return `\`\`\`mermaid\nflowchart LR\n${[...nodes, ...edges].join("\n")}\n\`\`\``;
+  });
+}
+
 async function tryFreeWikipedia(
   topic: string
 ): Promise<ChatResult | null> {
@@ -347,10 +462,12 @@ async function tryFreeWikipedia(
 
   const pageUrl: string | undefined = summary?.content_urls?.desktop?.page;
   const heading = summary?.title || title;
+  const diagram = findTopicDiagram(topic, heading);
   const reply = [
     `**${heading}**`,
     "",
     extract,
+    diagram ? `\n\`\`\`mermaid\n${diagram}\n\`\`\`` : "",
     pageUrl ? `\n[Read more on Wikipedia](${pageUrl})` : "",
   ]
     .filter(Boolean)
@@ -501,12 +618,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { message, history = [] } = parsed.data;
+    const { message, history = [], attachments = [] } = parsed.data;
 
     // 1. Try whichever live LLM API key is configured server-side, in priority order
     const errors: ProviderAttemptError[] = [];
     const attempts: (() => Promise<ChatResult | null>)[] = [
-      () => tryGemini(message, history, errors),
+      () => tryGemini(message, history, errors, attachments),
+      ...(attachments.some((attachment) => attachment.type === "pdf") ? [] : [
       () =>
         tryOpenAiCompatible(
           {
@@ -516,6 +634,7 @@ export async function POST(req: NextRequest) {
             providerLabel: `Groq (${process.env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile"})`,
             message,
             history,
+            attachments,
           },
           errors
         ),
@@ -530,6 +649,7 @@ export async function POST(req: NextRequest) {
             extraHeaders: { "X-Title": "Orbyntra" },
             message,
             history,
+            attachments,
           },
           errors
         ),
@@ -542,15 +662,22 @@ export async function POST(req: NextRequest) {
             providerLabel: `OpenAI (${process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini"})`,
             message,
             history,
+            attachments,
           },
           errors
         ),
+      ]),
     ];
 
     for (const attempt of attempts) {
       try {
         const result = await attempt();
-        if (result) return NextResponse.json(result);
+        if (result) {
+          return NextResponse.json({
+            ...result,
+            reply: normalizeAssistantDiagrams(result.reply),
+          });
+        }
       } catch (err) {
         errors.push({
           provider: "Configured AI Provider",
@@ -558,6 +685,15 @@ export async function POST(req: NextRequest) {
           detail: err instanceof Error ? err.message : "Network error",
         });
       }
+    }
+
+    if (attachments.length > 0) {
+      const attachmentNames = attachments.map((attachment) => attachment.name).join(", ");
+      return NextResponse.json({
+        mode: "demo",
+        provider: "Attachment Reader",
+        reply: `I received ${attachmentNames}, but no configured AI provider could read ${attachments.some((attachment) => attachment.type === "pdf") ? "PDF documents" : "the attached image"}. Check your multimodal AI provider connection${attachments.some((attachment) => attachment.type === "pdf") ? " (PDF reading requires Gemini)" : ""}, then try again. The file is attached and ready to retry.`,
+      });
     }
 
     // 2. Seamless free knowledge fallback (Math, Dictionary, Wikipedia, DuckDuckGo)

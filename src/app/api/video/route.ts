@@ -87,6 +87,11 @@ async function tryGenerateKeyframe(prompt: string): Promise<string | null> {
   }
 }
 
+function makeVideoPrompt(prompt: string): string {
+  if (/\b(blur|blurry|motion blur|soft focus)\b/i.test(prompt)) return prompt;
+  return `${prompt}, crisp focus, clear defined details, smooth readable motion, high-definition look, no blur or haze`;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -99,6 +104,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { prompt, sourceImageUrl } = parsed.data;
+    const generationPrompt = makeVideoPrompt(prompt);
     const durationSec = parsed.data.durationSec ?? parseDurationSeconds(prompt);
 
     const cleanTitle = prompt
@@ -111,7 +117,12 @@ export async function POST(req: NextRequest) {
       : "Generated Video";
 
     try {
-      const live = (await tryFalVideo(prompt, sourceImageUrl)) || (await tryReplicateVideo(prompt));
+      // These hosted video APIs need a publicly reachable image URL for image-to-video.
+      // Keep local/data URL images in the in-app motion renderer so the source is preserved.
+      const canSendReferenceImage = !sourceImageUrl || /^https?:\/\//i.test(sourceImageUrl);
+      const live = canSendReferenceImage
+        ? (await tryFalVideo(generationPrompt, sourceImageUrl)) || (!sourceImageUrl ? await tryReplicateVideo(generationPrompt) : null)
+        : null;
       if (live) {
         const artifact: VideoArtifact = {
           kind: "video",
@@ -139,7 +150,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Use uploaded image OR generate a real AI keyframe (fast 14s timeout, clean fallback on 402/429)
-    const aiKeyframe = sourceImageUrl || (await tryGenerateKeyframe(prompt));
+    const aiKeyframe = sourceImageUrl || (await tryGenerateKeyframe(generationPrompt));
     const hasCustomFrame = Boolean(aiKeyframe);
     const scenePreset = detectVideoScene(prompt, hasCustomFrame);
 

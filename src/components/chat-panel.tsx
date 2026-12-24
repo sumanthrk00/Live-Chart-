@@ -8,6 +8,11 @@ import {
   ArrowUpRight,
   Paperclip,
   X,
+  Copy,
+  Check,
+  Pencil,
+  Mic,
+  MicOff,
   BarChart3,
   Image as ImageIcon,
   Wand2,
@@ -16,6 +21,7 @@ import {
   AlertCircle,
   Loader2,
   FileSpreadsheet,
+  FileText,
   Upload,
   Scissors,
   MessageSquare,
@@ -24,6 +30,7 @@ import type { Attachment, ChartBotArtifact, ChartDatum, ChatMessage, GenerationK
 import { cn, formatBytes, uid } from "@/lib/utils";
 import { StarMark } from "@/components/about-dialog";
 import { KindIcon } from "@/components/history-sidebar";
+import { DiagramBlock } from "@/components/diagram-block";
 
 interface ChatPanelProps {
   messages: ChatMessage[];
@@ -37,8 +44,27 @@ interface ChatPanelProps {
   onSelectArtifact: (artifact: ChartBotArtifact) => void;
   onQuickExample: (kind: "chart" | "image" | "edit" | "video") => void;
   onQuickOpenAttachment: (att: Attachment) => void;
+  onAskAttachment: (att: Attachment) => void;
   onNotify: (msg: string, tone?: "success" | "error") => void;
 }
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  0: { transcript: string };
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: { resultIndex: number; results: ArrayLike<SpeechRecognitionResultLike> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
 function renderInlineMarkdown(text: string): React.ReactNode[] {
   const parts: React.ReactNode[] = [];
@@ -103,13 +129,18 @@ function FormattedMessage({ content }: { content: string }) {
     <div className="space-y-2.5 break-words">
       {segments.map((seg, sIdx) => {
         if (seg.startsWith("```") && seg.endsWith("```")) {
-          const inner = seg.slice(3, -3).replace(/^[a-zA-Z0-9_-]+\n/, "");
+          const langMatch = seg.match(/^```([a-zA-Z0-9_-]*)\r?\n/);
+          const lang = (langMatch?.[1] || "").toLowerCase();
+          const inner = seg.slice(3, -3).replace(/^[a-zA-Z0-9_-]*\r?\n/, "").trim();
+          if (lang === "mermaid" && inner) {
+            return <DiagramBlock key={sIdx} chart={inner} />;
+          }
           return (
             <pre
               key={sIdx}
               className="rounded-2xl bg-card border border-border p-4 text-[13px] font-mono overflow-x-auto text-foreground"
             >
-              <code>{inner.trim()}</code>
+              <code>{inner}</code>
             </pre>
           );
         }
@@ -147,19 +178,134 @@ export function ChatPanel({
   onSelectArtifact,
   onQuickExample,
   onQuickOpenAttachment,
+  onAskAttachment,
   onNotify,
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const [dragging, setDragging] = useState(false);
+  const [editingPromptId, setEditingPromptId] = useState<string | null>(null);
+  const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null);
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceStarting, setVoiceStarting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const speechRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   const isEmpty = messages.length === 0;
+
+  const replaceComposerAttachments = (next: Attachment[]) => {
+    attachments.forEach((attachment) => onRemoveAttachment(attachment.id));
+    if (next.length > 0) onAddAttachments(next);
+  };
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, isLoading]);
+
+  useEffect(() => () => speechRecognitionRef.current?.stop(), []);
+
+  const copyPrompt = async (id: string, prompt: string) => {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopiedPromptId(id);
+      window.setTimeout(() => setCopiedPromptId((current) => current === id ? null : current), 1600);
+    } catch {
+      onNotify("Could not copy this prompt. Check clipboard permissions.", "error");
+    }
+  };
+
+  const toggleVoiceNote = async () => {
+    if (speechRecognitionRef.current) {
+      speechRecognitionRef.current.stop();
+      speechRecognitionRef.current = null;
+      setVoiceListening(false);
+      return;
+    }
+
+    if (!window.isSecureContext) {
+      onNotify("Voice notes need a secure page. Open the app on HTTPS or localhost, then try again.", "error");
+      return;
+    }
+
+    const speechWindow = window as unknown as Window & {
+      SpeechRecognition?: SpeechRecognitionConstructor;
+      webkitSpeechRecognition?: SpeechRecognitionConstructor;
+    };
+    const SpeechRecognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      onNotify("Voice notes are not supported in this browser. You can still type your prompt.", "error");
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      onNotify("This browser cannot access a microphone. Try a current version of Chrome or Edge.", "error");
+      return;
+    }
+
+    setVoiceStarting(true);
+    try {
+      const permissionStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      permissionStream.getTracks().forEach((track) => track.stop());
+    } catch (error) {
+      setVoiceStarting(false);
+      const name = error instanceof DOMException ? error.name : "";
+      if (name === "NotAllowedError" || name === "SecurityError") {
+        onNotify("Microphone access is blocked. Allow it in the site permissions beside the address bar, then try Voice note again.", "error");
+      } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+        onNotify("No microphone was found. Connect or enable a microphone, then try again.", "error");
+      } else {
+        onNotify("Could not access the microphone. Check the device connection and browser permissions.", "error");
+      }
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = navigator.language || "en-US";
+    recognition.continuous = true;
+    recognition.interimResults = false;
+    recognition.onresult = (event) => {
+      const phrases: string[] = [];
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        if (event.results[i].isFinal) phrases.push(event.results[i][0].transcript.trim());
+      }
+      const transcript = phrases.filter(Boolean).join(" ");
+      if (transcript) {
+        setInput((current) => `${current}${current && !/\s$/.test(current) ? " " : ""}${transcript}`);
+      }
+    };
+    recognition.onerror = (event) => {
+      speechRecognitionRef.current = null;
+      setVoiceListening(false);
+      setVoiceStarting(false);
+      const messages: Record<string, string> = {
+        "not-allowed": "Microphone access is blocked. Allow it in the site permissions beside the address bar, then try again.",
+        "service-not-allowed": "The browser's speech service is blocked. Try Chrome or Edge and allow microphone access for this site.",
+        "audio-capture": "No microphone is available. Connect or enable a microphone, then try again.",
+        network: "Speech recognition could not reach its service. Check your internet connection and try again.",
+        "no-speech": "No speech was detected. Press Voice note and speak clearly, then stop when you are done.",
+      };
+      if (event.error !== "aborted") {
+        onNotify(messages[event.error] || `Voice input stopped (${event.error}). Check microphone permissions and try again.`, "error");
+      }
+    };
+    recognition.onend = () => {
+      speechRecognitionRef.current = null;
+      setVoiceListening(false);
+      setVoiceStarting(false);
+    };
+    speechRecognitionRef.current = recognition;
+    try {
+      recognition.start();
+      setVoiceListening(true);
+      setVoiceStarting(false);
+    } catch {
+      speechRecognitionRef.current = null;
+      setVoiceListening(false);
+      setVoiceStarting(false);
+      onNotify("Could not start the microphone. Check browser permission and try again.", "error");
+    }
+  };
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -170,18 +316,30 @@ export function ChatPanel({
         ? `Create a bar chart visualizing ${attachments[0].name}`
         : attachments.some((a) => a.type === "video")
           ? `Edit uploaded video ${attachments[0].name}`
-          : "Edit this uploaded image: make the background transparent and add soft blue lighting");
+          : `Please describe the attached ${attachments.some((a) => a.type === "pdf") ? "PDF" : "image"} and answer my questions about it.`);
     onSend(text);
     setInput("");
+    setEditingPromptId(null);
   };
 
   const processFiles = async (fileList: FileList | File[]) => {
-    const files = Array.from(fileList);
+    const selectedFiles = Array.from(fileList);
+    const availableSlots = Math.max(0, 4 - attachments.length);
+    if (selectedFiles.length > availableSlots) {
+      onNotify("You can attach up to 4 files at a time.", "error");
+    }
+    const files = selectedFiles.slice(0, availableSlots);
     const parsed: Attachment[] = [];
 
     for (const file of files) {
       const lower = file.name.toLowerCase();
+      const imageFile = ["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type) || /\.(png|jpe?g|webp|gif)$/i.test(lower);
+      const videoFile = ["video/mp4", "video/webm", "video/quicktime"].includes(file.type) || /\.(mp4|webm|mov)$/i.test(lower);
       try {
+        if (file.size > 8 * 1024 * 1024) {
+          onNotify(`"${file.name}" is over the 8 MB per-file upload limit.`, "error");
+          continue;
+        }
         if (lower.endsWith(".csv")) {
           const text = await file.text();
           const result = Papa.parse<ChartDatum>(text, {
@@ -225,7 +383,8 @@ export function ChatPanel({
             columns,
           });
           onNotify(`Loaded Excel "${file.name}" (${rows.length} rows).`, "success");
-        } else if (file.type.startsWith("image/")) {
+        } else if (imageFile) {
+          const mimeType = file.type || (/\.png$/i.test(lower) ? "image/png" : /\.webp$/i.test(lower) ? "image/webp" : /\.gif$/i.test(lower) ? "image/gif" : "image/jpeg");
           const dataUrl = await new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
             reader.onload = () => resolve(String(reader.result));
@@ -236,12 +395,28 @@ export function ChatPanel({
             id: uid("att"),
             name: file.name,
             type: "image",
-            mimeType: file.type,
+            mimeType,
             size: file.size,
             dataUrl,
           });
           onNotify(`Attached image "${file.name}".`, "success");
-        } else if (file.type.startsWith("video/") || /\.(mp4|webm|mov)$/i.test(lower)) {
+        } else if (file.type === "application/pdf" || lower.endsWith(".pdf")) {
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(new Error("Failed to read PDF."));
+            reader.readAsDataURL(file);
+          });
+          parsed.push({
+            id: uid("att"),
+            name: file.name,
+            type: "pdf",
+            mimeType: "application/pdf",
+            size: file.size,
+            dataUrl,
+          });
+          onNotify(`Attached PDF "${file.name}". Ask a question to analyze it.`, "success");
+        } else if (videoFile) {
           const objectUrl = URL.createObjectURL(file);
           parsed.push({
             id: uid("att"),
@@ -253,7 +428,7 @@ export function ChatPanel({
           });
           onNotify(`Loaded video "${file.name}" for editing.`, "success");
         } else {
-          onNotify(`Unsupported file: ${file.name}. Upload CSV, Excel, image, or video.`, "error");
+          onNotify(`Unsupported file: ${file.name}. Supported: PDF, PNG, JPG, WebP, GIF, CSV, XLS/XLSX, MP4, WebM, MOV.`, "error");
         }
       } catch (err) {
         onNotify(
@@ -268,6 +443,25 @@ export function ChatPanel({
 
   const composer = (
     <div className="w-full space-y-2.5">
+      {editingPromptId && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 text-foreground">
+            <Pencil className="h-3.5 w-3.5 text-primary" />
+            Editing prompt · submit to resend it
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingPromptId(null);
+              setInput("");
+              replaceComposerAttachments([]);
+            }}
+            className="rounded-md px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
       {attachments.length > 0 && (
         <div className="flex flex-wrap gap-1.5 px-1">
           {attachments.map((att) => (
@@ -279,6 +473,8 @@ export function ChatPanel({
                 <img src={att.dataUrl} alt={att.name} className="w-4 h-4 rounded-full object-cover" />
               ) : att.type === "video" ? (
                 <Film className="w-3.5 h-3.5 text-amber-500" />
+              ) : att.type === "pdf" ? (
+                <FileText className="w-3.5 h-3.5 text-rose-500" />
               ) : (
                 <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-400" />
               )}
@@ -286,12 +482,17 @@ export function ChatPanel({
               <span className="text-muted-foreground text-[10px]">
                 {att.rows ? `${att.rows.length} rows` : formatBytes(att.size)}
               </span>
+              {(att.type === "image" || att.type === "pdf") && (
+                <button type="button" onClick={() => onAskAttachment(att)} className="rounded-full bg-accent text-accent-foreground px-2 py-0.5 text-[10px] font-semibold hover:opacity-90 transition-opacity">
+                  Ask AI
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onQuickOpenAttachment(att)}
                 className="rounded-full brand-gradient text-white px-2 py-0.5 text-[10px] font-semibold hover:opacity-90 transition-opacity"
               >
-                {att.type === "csv" || att.type === "excel" ? "Chart" : "Edit Now"}
+                {att.type === "csv" || att.type === "excel" ? "Chart" : att.type === "pdf" ? "Read" : "Edit"}
               </button>
               <button
                 type="button"
@@ -313,7 +514,7 @@ export function ChatPanel({
           ref={fileInputRef}
           type="file"
           multiple
-          accept=".csv,.xlsx,.xls,image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime"
+          accept=".pdf,application/pdf,.csv,.xlsx,.xls,image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov"
           className="hidden"
           onChange={(e) => {
             if (e.target.files?.length) processFiles(e.target.files);
@@ -346,11 +547,25 @@ export function ChatPanel({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              title="Attach CSV, Excel, Image, or Video"
+              title="Attach PDF, image, spreadsheet, or video"
               className="flex items-center gap-1.5 rounded-full px-2.5 py-1 hover:bg-muted hover:text-foreground transition-colors"
             >
               <Paperclip className="w-3.5 h-3.5" />
               <span className="text-[12px] font-medium">Attach</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleVoiceNote}
+              disabled={isLoading || voiceStarting}
+              aria-pressed={voiceListening}
+              title={voiceStarting ? "Waiting for microphone permission" : voiceListening ? "Stop voice note" : "Start voice note dictation"}
+              className={cn(
+                "flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors disabled:opacity-40",
+                voiceListening ? "bg-rose-500/10 text-rose-600 dark:text-rose-300" : voiceStarting ? "bg-primary/10 text-primary" : "hover:bg-muted hover:text-foreground"
+              )}
+            >
+              {voiceListening ? <MicOff className="h-3.5 w-3.5 animate-pulse" /> : <Mic className="h-3.5 w-3.5" />}
+              <span className="text-[12px] font-medium">{voiceStarting ? "Allow mic…" : voiceListening ? "Stop voice" : "Voice note"}</span>
             </button>
             {mode !== "auto" && (
               <button
@@ -363,9 +578,6 @@ export function ChatPanel({
                 <X className="w-3 h-3" />
               </button>
             )}
-            <span className="hidden md:inline text-[11px] text-muted-foreground/70 pl-1">
-              CSV · Excel · Images · MP4/WebM
-            </span>
           </div>
 
           <button
@@ -381,6 +593,10 @@ export function ChatPanel({
             )}
           </button>
         </div>
+        <p className="mt-2 px-1 text-[10px] leading-relaxed text-muted-foreground">
+          Accepts PDF · PNG/JPG/WebP/GIF · CSV/XLS/XLSX · MP4/WebM/MOV · up to 8 MB each.
+          Ask AI to read photos and PDFs; PDF reading requires a connected Gemini provider.
+        </p>
       </form>
     </div>
   );
@@ -406,7 +622,7 @@ export function ChatPanel({
         <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-background/90 backdrop-blur-sm border-2 border-dashed border-primary m-4 rounded-3xl pointer-events-none">
           <Upload className="w-8 h-8 text-primary mb-2" />
           <p className="text-sm font-semibold">Drop your file to start</p>
-          <p className="text-xs text-muted-foreground mt-1">CSV, Excel, Image, MP4, or WebM</p>
+          <p className="text-xs text-muted-foreground mt-1">PDF, PNG/JPG/WebP/GIF, CSV/XLS/XLSX, MP4/WebM/MOV</p>
         </div>
       )}
 
@@ -436,12 +652,8 @@ export function ChatPanel({
                 icon={MessageSquare}
                 tint="bg-amber-500/12 text-amber-500 border-amber-500/20"
                 title="Ask Anything"
-                desc="Instant smart answers"
-                onClick={() => {
-                  onModeChange("chat");
-                  setInput("Explain how neural networks work in simple terms");
-                  textareaRef.current?.focus();
-                }}
+                desc="Get a sample answer"
+                onClick={() => onSend("Explain how neural networks work in simple terms")}
               />
               <BentoTile
                 icon={BarChart3}
@@ -517,6 +729,8 @@ export function ChatPanel({
                                 />
                               ) : att.type === "video" ? (
                                 <Film className="w-3.5 h-3.5 text-amber-500" />
+                              ) : att.type === "pdf" ? (
+                                <FileText className="w-3.5 h-3.5 text-rose-500" />
                               ) : (
                                 <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-400" />
                               )}
@@ -526,13 +740,56 @@ export function ChatPanel({
                         </div>
                       )}
                       {msg.content}
+                      <div className="mt-1.5 flex justify-end gap-1 border-t border-border/50 pt-1">
+                        <button
+                          type="button"
+                          disabled={isLoading}
+                          onClick={() => {
+                            setInput(msg.content);
+                            replaceComposerAttachments(msg.attachments || []);
+                            if (msg.requestedKind) onModeChange(msg.requestedKind);
+                            setEditingPromptId(msg.id);
+                            window.requestAnimationFrame(() => textareaRef.current?.focus());
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10px] text-muted-foreground hover:bg-background/70 hover:text-foreground disabled:opacity-40"
+                          aria-label="Edit this prompt"
+                          title="Edit prompt and resend"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void copyPrompt(msg.id, msg.content)}
+                          className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10px] text-muted-foreground hover:bg-background/70 hover:text-foreground"
+                          aria-label="Copy this prompt"
+                          title="Copy prompt"
+                        >
+                          {copiedPromptId === msg.id ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                          {copiedPromptId === msg.id ? "Copied" : "Copy"}
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <div className="flex-1 min-w-0 pt-0.5">
                       {msg.status === "loading" ? (
-                        <div className="flex items-center gap-2 text-muted-foreground text-sm py-1">
-                          <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                          <span>{msg.content}</span>
+                        <div role="status" aria-live="polite" className="thinking-status max-w-full">
+                          <div className="flex items-center gap-2.5 text-muted-foreground text-sm">
+                            <span className="relative flex h-8 w-8 shrink-0 items-center justify-center">
+                              <span className="absolute inset-0 rounded-xl brand-gradient opacity-25 animate-thinking-glow" />
+                              <span className="absolute inset-0 rounded-xl border border-primary/40 animate-thinking-ring" />
+                              <span className="relative flex h-7 w-7 items-center justify-center rounded-xl brand-gradient text-white shadow-md animate-thinking-mark">
+                                <StarMark className="h-3.5 w-3.5" />
+                              </span>
+                            </span>
+                            <span className="font-medium text-foreground/80">{msg.content.replace(/[.…]+$/, "")}</span>
+                            <span className="inline-flex items-center gap-1 pt-1" aria-hidden="true">
+                              <i className="thinking-dot" />
+                              <i className="thinking-dot [animation-delay:160ms]" />
+                              <i className="thinking-dot [animation-delay:320ms]" />
+                            </span>
+                          </div>
+                          <div className="thinking-progress mt-2.5" aria-hidden="true"><span /></div>
                         </div>
                       ) : msg.status === "error" ? (
                         <div className="flex items-start gap-2 text-sm text-destructive">
@@ -553,7 +810,7 @@ export function ChatPanel({
                                   <img
                                     src={msg.artifact.imageUrl}
                                     alt={msg.artifact.title}
-                                    className="w-full h-auto object-cover"
+                                    className="w-full h-auto max-h-[340px] object-contain bg-muted/20"
                                   />
                                 </button>
                               )}
@@ -578,7 +835,7 @@ export function ChatPanel({
                                     <img
                                       src={msg.artifact.sourceImageUrl}
                                       alt={msg.artifact.title}
-                                      className="w-full h-auto object-cover"
+                                      className="w-full h-auto max-h-[280px] object-contain bg-black"
                                     />
                                   ) : (
                                     <div className="w-full aspect-video bg-gradient-to-br from-[#1b1b26] via-[#2b1f2e] to-[#0f172a] flex items-center justify-center">

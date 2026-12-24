@@ -41,6 +41,8 @@ export function ImageStudio({
 }: ImageStudioProps) {
   const [zoomed, setZoomed] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const isHeartAnatomy = /\b(heart|cardiac)\b/i.test(artifact.prompt) &&
+    /\b(diagram|picture|image|illustration|show|draw|example|anatomy|structure)\b/i.test(artifact.prompt);
 
   const handleDownload = async () => {
     setDownloading(true);
@@ -105,7 +107,7 @@ export function ImageStudio({
           src={artifact.imageUrl}
           alt={artifact.prompt}
           onClick={() => setZoomed((z) => !z)}
-          className={`rounded-xl shadow-lg transition-transform duration-300 cursor-zoom-in ${
+          className={`rounded-xl shadow-lg transition-transform duration-300 cursor-zoom-in ${isHeartAnatomy && !zoomed ? "animate-heartbeat" : ""} ${
             zoomed ? "max-w-none scale-125 cursor-zoom-out" : "max-h-full max-w-full object-contain"
           }`}
         />

@@ -204,6 +204,7 @@ export function ChartBotApp() {
       setAttachments([]);
       setLoadingKind(intent);
       if (intent !== "chat") setStudioOpen(true);
+      else setStudioOpen(false);
 
       try {
         if (intent === "chat") {
@@ -213,6 +214,14 @@ export function ChartBotApp() {
             body: JSON.stringify({
               message: prompt,
               history: historySnapshot,
+              attachments: usedAttachments
+                .filter((att) => (att.type === "image" || att.type === "pdf") && att.dataUrl)
+                .map((att) => ({
+                  name: att.name,
+                  type: att.type as "image" | "pdf",
+                  mimeType: att.mimeType,
+                  dataUrl: att.dataUrl,
+                })),
             }),
           });
           const data = await res.json();
@@ -495,6 +504,10 @@ export function ChartBotApp() {
         runGeneration(`Edit uploaded video ${att.name}`, [att], "video");
         return;
       }
+      if (att.type === "pdf" && att.dataUrl) {
+        runGeneration(`Summarize this PDF and identify its main points: ${att.name}`, [att], "chat");
+        return;
+      }
       if (att.type === "image" && att.dataUrl) {
         // Open exact uploaded image immediately in the full Photo Editor with zero edits applied yet
         const editArtifact: ImageEditArtifact = {
@@ -517,6 +530,14 @@ export function ChartBotApp() {
     },
     [runGeneration, recordArtifact, notify]
   );
+
+  const handleAskAttachment = useCallback((att: Attachment) => {
+    runGeneration(
+      `Describe the attached ${att.type === "pdf" ? "PDF document" : "image"} and answer questions about it: ${att.name}`,
+      [att],
+      "chat"
+    );
+  }, [runGeneration]);
 
   const handleSendToEditor = useCallback(
     (imageUrl: string, title: string) => {
@@ -582,7 +603,7 @@ export function ChartBotApp() {
   return (
     <div className="fixed inset-0 flex overflow-hidden bg-background text-foreground">
       {/* Slim Left Command Rail */}
-      <aside className="w-[64px] shrink-0 flex flex-col items-center justify-between py-3.5 border-r border-border/80 rail-surface z-30">
+      <aside className="w-[68px] sm:w-[76px] shrink-0 flex flex-col items-center justify-between py-3.5 border-r border-border/80 rail-surface z-30">
         {/* Top brand + mode icons */}
         <div className="flex flex-col items-center gap-3 w-full">
           <button
@@ -602,10 +623,13 @@ export function ChartBotApp() {
               return (
                 <button
                   key={item.id}
-                  onClick={() => setMode(item.id)}
+                  onClick={() => {
+                    setMode(item.id);
+                    if (window.matchMedia("(max-width: 1023px)").matches) setStudioOpen(false);
+                  }}
                   title={item.label}
                   className={cn(
-                    "relative w-10 h-10 rounded-xl flex items-center justify-center transition-all",
+                    "relative w-12 h-12 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all",
                     active
                       ? "bg-accent text-primary shadow-sm"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -614,7 +638,8 @@ export function ChartBotApp() {
                   {active && (
                     <span className="absolute -left-2 top-2 bottom-2 w-0.5 rounded-full brand-gradient" />
                   )}
-                  <Icon className="w-[18px] h-[18px]" />
+                  <Icon className="w-4 h-4" />
+                  <span className="text-[8px] leading-none font-medium">{item.label}</span>
                 </button>
               );
             })}
@@ -695,6 +720,8 @@ export function ChartBotApp() {
             {(activeArtifact || studioOpen) && (
               <button
                 onClick={() => setStudioOpen((s) => !s)}
+                aria-label={studioOpen ? "Back to chat" : "Open studio"}
+                title={studioOpen ? "Back to chat" : "Open studio"}
                 className={cn(
                   "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-all border",
                   studioOpen
@@ -705,12 +732,12 @@ export function ChartBotApp() {
                 {studioOpen ? (
                   <>
                     <PanelRightClose className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Close Studio</span>
+                  <span className="text-[11px] sm:text-xs">Chat</span>
                   </>
                 ) : (
                   <>
                     <PanelRightOpen className="w-3.5 h-3.5 text-primary" />
-                    <span className="hidden sm:inline">Open Studio</span>
+                  <span className="text-[11px] sm:text-xs">Studio</span>
                   </>
                 )}
               </button>
@@ -753,6 +780,7 @@ export function ChartBotApp() {
               }}
               onQuickExample={handleQuickExample}
               onQuickOpenAttachment={handleQuickOpenAttachment}
+              onAskAttachment={handleAskAttachment}
               onNotify={notify}
             />
           </div>

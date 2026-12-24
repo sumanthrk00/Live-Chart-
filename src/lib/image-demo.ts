@@ -274,6 +274,13 @@ export function generateDemoImageDataUrl(
   const lower = prompt.toLowerCase();
   const shortLabel = prompt.trim().replace(/^generate (an? )?(image|photo|picture) of /i, "");
 
+  if (/\b(heart|cardiac)\b/.test(lower) && /\b(diagram|picture|image|illustration|show|draw|example|anatomy|structure)\b/.test(lower)) {
+    return {
+      dataUrl: svgToDataUrl(renderHeartAnatomy(width, height)),
+      styleTag: "Human Heart Anatomy",
+    };
+  }
+
   if (/\b(city|cyber|neon|tokyo|futuristic|night|skyline|street|building)\b/.test(lower)) {
     return {
       dataUrl: svgToDataUrl(renderCyberCity(width, height, rng, shortLabel || "Futuristic City")),
@@ -296,6 +303,31 @@ export function generateDemoImageDataUrl(
     dataUrl: svgToDataUrl(renderAbstractArt(width, height, rng, shortLabel || "Concept Artwork")),
     styleTag: "Generative Abstract",
   };
+}
+
+function renderHeartAnatomy(width: number, height: number): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 760 530" role="img" aria-label="Labeled human heart anatomy and blood flow">
+  <rect width="760" height="530" fill="#fff"/>
+  <text x="380" y="25" text-anchor="middle" font-family="Arial,sans-serif" font-size="19" font-weight="700" fill="#17202a">Human heart · front cutaway view</text>
+  <defs><marker id="b" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#1686c5"/></marker><marker id="r" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#d8393e"/></marker></defs>
+  <path d="M330 125V80C330 45 352 42 376 42H414C440 42 450 58 450 85V143" fill="none" stroke="#d8393e" stroke-width="22" stroke-linecap="round"/>
+  <path d="M240 80V164M240 358V420" stroke="#1686c5" stroke-width="20" stroke-linecap="round"/>
+  <path d="M250 158C218 132 184 130 150 125M450 158C482 132 516 130 550 125" fill="none" stroke="#1686c5" stroke-width="19" stroke-linecap="round"/>
+  <path d="M150 202H248M452 202H550" stroke="#d8393e" stroke-width="16" stroke-linecap="round"/>
+  <path d="M250 148C215 139 190 163 188 197C182 280 236 367 342 439C449 367 503 280 497 197C495 163 470 139 435 148C396 158 371 190 342 210C313 190 289 158 250 148Z" fill="#fff0ed" stroke="#9f2934" stroke-width="5"/>
+  <path d="M342 210C308 185 278 157 246 155C218 153 199 171 197 201C193 252 219 298 269 307C299 313 323 299 342 280Z" fill="#bce6f8" stroke="#31576c" stroke-width="3"/>
+  <path d="M342 210C376 185 406 157 438 155C466 153 485 171 487 201C491 252 465 298 415 307C385 313 361 299 342 280Z" fill="#ffd3ce" stroke="#753d43" stroke-width="3"/>
+  <path d="M269 307C300 307 323 298 342 280V429C282 387 231 340 205 289C221 302 244 308 269 307Z" fill="#82c9e9" stroke="#31576c" stroke-width="3"/>
+  <path d="M415 307C384 307 361 298 342 280V429C402 387 453 340 479 289C463 302 440 308 415 307Z" fill="#e88d89" stroke="#753d43" stroke-width="3"/>
+  <path d="M342 211V428" stroke="#fff" stroke-width="7"/>
+  <path d="M281 291l12 12 12-12M378 291l12 12 12-12M302 156l12 12 12-12M359 156l12 12 12-12M328 123l14 12 14-12" fill="none" stroke="#263746" stroke-width="4"/>
+  <path d="M240 100V175M240 220V269Q240 292 267 302V345M303 345V181Q303 151 327 139" fill="none" stroke="#1686c5" stroke-width="5" marker-end="url(#b)"/>
+  <path d="M382 139Q414 148 414 177M450 178V219M450 219Q450 246 418 260M383 345V180Q383 151 414 135V75" fill="none" stroke="#d8393e" stroke-width="5" marker-end="url(#r)"/>
+  <g font-family="Arial,sans-serif" fill="#17202a" text-anchor="middle"><text x="264" y="235" font-size="14" font-weight="700">RIGHT ATRIUM</text><text x="264" y="253" font-size="11">oxygen-poor</text><text x="420" y="235" font-size="14" font-weight="700">LEFT ATRIUM</text><text x="420" y="253" font-size="11">oxygen-rich</text><text x="270" y="355" font-size="14" font-weight="700">RIGHT VENTRICLE</text><text x="414" y="355" font-size="14" font-weight="700">LEFT VENTRICLE</text></g>
+  <g font-family="Arial,sans-serif" fill="#17202a" font-size="12"><text x="18" y="64" font-weight="700">Superior vena cava</text><path d="M150 60H218" stroke="#555"/><text x="22" y="435" font-weight="700">Inferior vena cava</text><path d="M147 431H219" stroke="#555"/><text x="500" y="48" font-weight="700">Aorta</text><path d="M490 53L453 69" stroke="#555"/><text x="553" y="112" font-weight="700">Pulmonary arteries</text><path d="M547 116L488 143" stroke="#555"/><text x="558" y="219" font-weight="700">Pulmonary veins</text><path d="M548 214H461" stroke="#555"/><text x="185" y="286">Tricuspid valve</text><path d="M258 283L290 298" stroke="#555"/><text x="462" y="288">Mitral valve</text><path d="M455 284L396 298" stroke="#555"/><text x="312" y="118">Pulmonary valve</text><text x="370" y="112">Aortic valve</text><text x="342" y="456" text-anchor="middle">Interventricular septum</text></g>
+  <rect x="22" y="476" width="14" height="14" rx="3" fill="#1686c5"/><text x="43" y="488" font-family="Arial,sans-serif" font-size="12" fill="#17202a">oxygen-poor blood</text><rect x="195" y="476" width="14" height="14" rx="3" fill="#d8393e"/><text x="216" y="488" font-family="Arial,sans-serif" font-size="12" fill="#17202a">oxygen-rich blood</text>
+  <text x="380" y="515" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" fill="#475569">Body → right heart → lungs → left heart → body · simplified educational illustration</text>
+</svg>`;
 }
 
 /**

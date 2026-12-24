@@ -153,7 +153,7 @@ export type ChartBotArtifact =
 export interface Attachment {
   id: string;
   name: string;
-  type: "csv" | "excel" | "image" | "video";
+  type: "csv" | "excel" | "image" | "pdf" | "video";
   mimeType: string;
   size: number;
   dataUrl?: string; // for image preview & edit

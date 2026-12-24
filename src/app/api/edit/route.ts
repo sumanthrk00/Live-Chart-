@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { parseEditInstruction } from "@/lib/image-edit-engine";
-import { saveMediaFile } from "@/lib/server-storage";
+import { readMediaFile, saveMediaFile } from "@/lib/server-storage";
 import { uid } from "@/lib/utils";
 
 const requestSchema = z.object({
@@ -72,7 +72,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { instruction, imageDataUrl } = parsed.data;
+    const { instruction } = parsed.data;
+    let imageDataUrl = parsed.data.imageDataUrl;
+    const localMediaMatch = imageDataUrl?.match(/^\/api\/media\/([^/?#]+)$/);
+    if (localMediaMatch) {
+      const storedMedia = await readMediaFile(decodeURIComponent(localMediaMatch[1]));
+      if (storedMedia && storedMedia.contentType.startsWith("image/")) {
+        imageDataUrl = `data:${storedMedia.contentType};base64,${storedMedia.data.toString("base64")}`;
+      }
+    }
     const { params, summary } = parseEditInstruction(instruction);
 
     try {

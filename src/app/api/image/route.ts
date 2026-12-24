@@ -17,6 +17,21 @@ const ASPECT_DIMS: Record<string, { w: number; h: number }> = {
   "9:16": { w: 576, h: 1024 },
 };
 
+function makeGenerationPrompt(prompt: string): string {
+  const anatomyRequest = /\b(heart|cardiac)\b/i.test(prompt) &&
+    /\b(diagram|picture|image|illustration|show|draw|example|anatomy|structure|label|labeled|labelled|part)\b/i.test(prompt);
+  const wantsLabels = /\b(label|labeled|labelled|annotate|annotation|mark the parts|identify the parts)\b/i.test(prompt);
+  const avoidBlur = !/\b(blur|blurry|soft focus|motion blur)\b/i.test(prompt);
+  const quality = avoidBlur ? "Sharp focus, crisp fine detail, clean edges, high resolution, no blur or haze. " : "";
+  if (!anatomyRequest && !wantsLabels) return `${quality}${prompt}`;
+
+  if (!anatomyRequest) {
+    return `${quality}Create a clear, realistic or anatomically accurate educational illustration of the requested subject as one continuous image. Add neat leader lines that point directly to the requested parts, with large, correctly spelled, readable labels. Keep the subject and its natural surroundings visually intact. Do not use boxes, database symbols, nodes, connectors, an ER diagram, a flowchart, or a chart. User request: ${prompt}`;
+  }
+
+  return `${quality}Create a high-quality, medically accurate human heart anatomy illustration, matching a clear medical textbook plate. Anterior (front) cutaway view of a real human heart, on a clean white background. Clearly show the four chambers and major vessels with precise leader-line labels: superior vena cava, inferior vena cava, right atrium, tricuspid valve, right ventricle, pulmonary valve, pulmonary arteries, pulmonary veins, left atrium, mitral valve, left ventricle, aortic valve, aorta, and interventricular septum. Show normal blood-flow arrows through the chambers and valves to the lungs and back to the body. Use blue for oxygen-poor blood and red for oxygen-rich blood, with a small color key. In this front view, the heart's right side is on the viewer's left. Keep labels large, correctly spelled, legible, and connected to the correct structure. Anatomical image, not a flowchart, ER diagram, infographic made of boxes, or abstract heart symbol. User request: ${prompt}`;
+}
+
 async function tryGeminiImage(prompt: string): Promise<{ url: string; provider: string } | null> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
@@ -108,8 +123,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { prompt, aspectRatio = "16:9" } = parsed.data;
-    const dims = ASPECT_DIMS[aspectRatio] ?? ASPECT_DIMS["16:9"];
+    const { prompt, aspectRatio = "4:3" } = parsed.data;
+    const generationPrompt = makeGenerationPrompt(prompt);
+    const annotated = /\b(heart|cardiac|label|labeled|labelled|annotate|annotation|mark the parts|identify the parts)\b/i.test(prompt);
+    const resolvedAspectRatio = annotated ? "4:3" : aspectRatio;
+    const dims = ASPECT_DIMS[resolvedAspectRatio] ?? ASPECT_DIMS["16:9"];
     const title = prompt
       .replace(/^(generate|create|make|draw|paint|show)\s+(an?\s+)?(image|picture|photo|artwork|illustration)\s*(of)?\s*/i, "")
       .replace(/^(a|an|the)\s+/i, "")
@@ -120,9 +138,9 @@ export async function POST(req: NextRequest) {
     let liveResult: { url: string; provider: string } | null = null;
     try {
       liveResult =
-        (await tryGeminiImage(prompt)) ||
-        (await tryHuggingFaceImage(prompt)) ||
-        (await tryPollinationsImage(prompt, dims.w, dims.h));
+        (await tryGeminiImage(generationPrompt)) ||
+        (await tryHuggingFaceImage(generationPrompt)) ||
+        (await tryPollinationsImage(generationPrompt, dims.w, dims.h));
     } catch {
       liveResult = null;
     }
@@ -134,7 +152,7 @@ export async function POST(req: NextRequest) {
         title: displayTitle,
         prompt,
         imageUrl: liveResult.url,
-        aspectRatio,
+        aspectRatio: resolvedAspectRatio,
         width: dims.w,
         height: dims.h,
         styleTag: "AI Generated",
@@ -156,7 +174,7 @@ export async function POST(req: NextRequest) {
       title: displayTitle,
       prompt,
       imageUrl: demo.dataUrl,
-      aspectRatio,
+      aspectRatio: resolvedAspectRatio,
       width: dims.w,
       height: dims.h,
       styleTag: demo.styleTag,
