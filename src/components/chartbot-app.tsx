@@ -950,6 +950,7 @@ export function ChartBotApp() {
                 onAnimateAsVideo={handleAnimateAsVideo}
                 onQuickAction={handleQuickExample}
                 onNotify={notify}
+                onClose={() => setStudioOpen(false)}
               />
             </section>
           )}

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { BarChart3, Image as ImageIcon, Wand2, Film, Sparkles, Loader2 } from "lucide-react";
+import { BarChart3, Image as ImageIcon, Wand2, Film, Sparkles, Loader2, X } from "lucide-react";
 import type { ChartBotArtifact, GenerationKind } from "@/types/chartbot";
 import { ChartStudio } from "@/components/studios/chart-studio";
 import { ImageStudio } from "@/components/studios/image-studio";
@@ -16,6 +16,7 @@ interface PreviewPanelProps {
   onAnimateAsVideo: (imageUrl: string, title: string) => void;
   onQuickAction: (action: "chart" | "image" | "edit" | "video") => void;
   onNotify: (msg: string, tone?: "success" | "error") => void;
+  onClose?: () => void;
 }
 
 const LOADING_LABELS: Record<Exclude<GenerationKind, "chat">, string> = {
@@ -33,6 +34,7 @@ export function PreviewPanel({
   onAnimateAsVideo,
   onQuickAction,
   onNotify,
+  onClose,
 }: PreviewPanelProps) {
   if (loadingKind && loadingKind !== "chat") {
     return (
@@ -123,42 +125,66 @@ export function PreviewPanel({
     );
   }
 
+  const closeButton = onClose ? (
+    <button
+      type="button"
+      onClick={onClose}
+      title="Close studio"
+      aria-label="Close studio"
+      className="absolute top-3 right-3 z-20 w-8 h-8 rounded-full border border-border bg-card/90 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center shadow-sm transition-colors"
+    >
+      <X className="w-4 h-4" />
+    </button>
+  ) : null;
+
   if (artifact.kind === "chart") {
     return (
-      <ChartStudio
-        artifact={artifact}
-        onUpdate={(updated) => onUpdateArtifact(updated)}
-        onNotify={onNotify}
-      />
+      <div className="relative flex-1 flex flex-col min-h-0">
+        {closeButton}
+        <ChartStudio
+          artifact={artifact}
+          onUpdate={(updated) => onUpdateArtifact(updated)}
+          onNotify={onNotify}
+        />
+      </div>
     );
   }
 
   if (artifact.kind === "image") {
     return (
-      <ImageStudio
-        artifact={artifact}
-        onSendToEditor={onSendToEditor}
-        onAnimateAsVideo={onAnimateAsVideo}
-        onNotify={onNotify}
-      />
+      <div className="relative flex-1 flex flex-col min-h-0">
+        {closeButton}
+        <ImageStudio
+          artifact={artifact}
+          onSendToEditor={onSendToEditor}
+          onAnimateAsVideo={onAnimateAsVideo}
+          onNotify={onNotify}
+        />
+      </div>
     );
   }
 
   if (artifact.kind === "edit") {
     return (
-      <ImageEditStudio
-        artifact={artifact}
-        onUpdate={(updated) => onUpdateArtifact(updated)}
-        onNotify={onNotify}
-      />
+      <div className="relative flex-1 flex flex-col min-h-0">
+        {closeButton}
+        <ImageEditStudio
+          artifact={artifact}
+          onUpdate={(updated) => onUpdateArtifact(updated)}
+          onNotify={onNotify}
+        />
+      </div>
     );
   }
 
   return (
-    <VideoStudio
-      artifact={artifact}
-      onUpdate={(updated) => onUpdateArtifact(updated)}
-      onNotify={onNotify}
-    />
+    <div className="relative flex-1 flex flex-col min-h-0">
+      {closeButton}
+      <VideoStudio
+        artifact={artifact}
+        onUpdate={(updated) => onUpdateArtifact(updated)}
+        onNotify={onNotify}
+      />
+    </div>
   );
 }
