@@ -17,7 +17,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import type { VideoArtifact, VideoEditParams } from "@/types/chartbot";
+import type { VideoArtifact, VideoEditParams } from "@/shared/types/chartbot";
 import {
   buildVideoFilterString,
   DEFAULT_VIDEO_EDIT_PARAMS,
@@ -25,9 +25,9 @@ import {
   recordCanvasVideoBlob,
   renderVideoFrame,
   VIDEO_FILTER_PRESETS,
-} from "@/lib/video-renderer";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+} from "@/features/video/utils/video-renderer";
+import { Button } from "@/shared/components/ui/button";
+import { Badge } from "@/shared/components/ui/badge";
 import { cn, downloadBlob, downloadDataUrl, slugifyFilename } from "@/lib/utils";
 
 interface VideoStudioProps {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { parseEditInstruction } from "@/lib/image-edit-engine";
+import { parseEditInstruction } from "@/features/image-edit/utils/image-edit-engine";
 import { readMediaFile, saveMediaFile } from "@/lib/server-storage";
 import { uid } from "@/lib/utils";
 

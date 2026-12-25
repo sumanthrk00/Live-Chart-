@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   Wand2,
   Film,
+  FileText,
   Library,
   Pin,
   Trash2,
@@ -16,8 +17,8 @@ import {
   Sun,
   Moon,
 } from "lucide-react";
-import type { ChatSession, GenerationKind } from "@/types/chartbot";
-import { StarMark } from "@/components/about-dialog";
+import type { ChatSession, GenerationKind } from "@/shared/types/chartbot";
+import { StarMark } from "@/shared/components/about-dialog";
 import { cn } from "@/lib/utils";
 
 interface ChatSidebarProps {
@@ -26,7 +27,6 @@ interface ChatSidebarProps {
   sessions: ChatSession[];
   activeSessionId: string | null;
   mode: GenerationKind | "auto";
-  libraryCount: number;
   mounted: boolean;
   isDark: boolean;
   onNewChat: () => void;
@@ -49,6 +49,7 @@ const NAV_MODES: {
   { id: "image", label: "Images", icon: ImageIcon },
   { id: "edit", label: "Photo Edit", icon: Wand2 },
   { id: "video", label: "Video", icon: Film },
+  { id: "document", label: "PDF / PPT / Word", icon: FileText },
 ];
 
 export function ChatSidebar({
@@ -57,7 +58,6 @@ export function ChatSidebar({
   sessions,
   activeSessionId,
   mode,
-  libraryCount,
   mounted,
   isDark,
   onNewChat,
@@ -205,17 +205,10 @@ export function ChatSidebar({
           <button
             type="button"
             onClick={onOpenLibrary}
-            className="w-full flex items-center justify-between gap-2.5 rounded-xl px-3 py-1.5 text-[13px] text-muted-foreground hover:bg-muted/70 hover:text-foreground transition-colors"
+            className="w-full flex items-center gap-2.5 rounded-xl px-3 py-1.5 text-[13px] text-muted-foreground hover:bg-muted/70 hover:text-foreground transition-colors"
           >
-            <span className="flex items-center gap-2.5">
-              <Library className="w-4 h-4 shrink-0" />
-              <span>Library</span>
-            </span>
-            {libraryCount > 0 && (
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-mono text-muted-foreground">
-                {libraryCount}
-              </span>
-            )}
+            <Library className="w-4 h-4 shrink-0" />
+            <span>Library</span>
           </button>
         </div>
 

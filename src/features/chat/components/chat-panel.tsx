@@ -30,13 +30,14 @@ import {
   Volume2,
   VolumeX,
   Download,
+  ChevronDown,
 } from "lucide-react";
-import type { Attachment, ChartBotArtifact, ChartDatum, ChatMessage, GenerationKind } from "@/types/chartbot";
+import type { Attachment, ChartBotArtifact, ChartDatum, ChatMessage, GenerationKind } from "@/shared/types/chartbot";
 import { cn, formatBytes, uid } from "@/lib/utils";
-import { StarMark } from "@/components/about-dialog";
-import { KindIcon } from "@/components/history-sidebar";
-import { DiagramBlock } from "@/components/diagram-block";
-import { CreatingImageLoader } from "@/components/creating-image-loader";
+import { StarMark } from "@/shared/components/about-dialog";
+import { KindIcon } from "@/features/library/components/history-sidebar";
+import { DiagramBlock } from "@/features/chat/components/diagram-block";
+import { CreatingImageLoader } from "@/features/image/components/creating-image-loader";
 
 interface ChatPanelProps {
   messages: ChatMessage[];
@@ -51,7 +52,7 @@ interface ChatPanelProps {
   onRegenerate?: (assistantMsgId: string) => void;
   onExportChat?: () => void;
   onSelectArtifact: (artifact: ChartBotArtifact) => void;
-  onQuickExample: (kind: "chart" | "image" | "edit" | "video") => void;
+  onQuickExample: (kind: "chart" | "image" | "edit" | "video" | "document") => void;
   onQuickOpenAttachment: (att: Attachment) => void;
   onAskAttachment: (att: Attachment) => void;
   onNotify: (msg: string, tone?: "success" | "error") => void;
@@ -320,6 +321,92 @@ function FormattedMessage({ content }: { content: string }) {
   );
 }
 
+function ThinkingStatus({ label, thinking }: { label: string; thinking?: string }) {
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [expanded, setExpanded] = useState(true);
+
+  useEffect(() => {
+    const start = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsedMs(Date.now() - start);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const seconds = (elapsedMs / 1000).toFixed(1);
+
+  return (
+    <div role="status" aria-live="polite" className="thinking-status max-w-full min-w-[240px]">
+      <div className="flex items-center justify-between gap-3 text-muted-foreground text-sm">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="relative flex h-8 w-8 shrink-0 items-center justify-center">
+            <span className="absolute inset-0 rounded-xl brand-gradient opacity-25 animate-thinking-glow" />
+            <span className="absolute inset-0 rounded-xl border border-primary/40 animate-thinking-ring" />
+            <span className="relative flex h-7 w-7 items-center justify-center rounded-xl brand-gradient text-white shadow-md animate-thinking-mark">
+              <StarMark className="h-3.5 w-3.5" />
+            </span>
+          </span>
+          <span className="font-medium text-foreground/85 truncate">{label}</span>
+          <span className="inline-flex items-center gap-1 pt-1 shrink-0" aria-hidden="true">
+            <i className="thinking-dot" />
+            <i className="thinking-dot [animation-delay:160ms]" />
+            <i className="thinking-dot [animation-delay:320ms]" />
+          </span>
+        </div>
+        <span className="text-[11px] font-mono tabular-nums text-muted-foreground/80 shrink-0">
+          {seconds}s
+        </span>
+      </div>
+      <div className="thinking-progress mt-2.5" aria-hidden="true">
+        <span />
+      </div>
+      {thinking && (
+        <div className="mt-2.5 border-t border-border/50 pt-2">
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <ChevronDown
+              className={cn("h-3 w-3 transition-transform", !expanded && "-rotate-90")}
+            />
+            <span>Thought process</span>
+          </button>
+          {expanded && (
+            <p className="mt-1.5 max-h-36 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground/90 pr-1">
+              {thinking}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ThoughtDisclosure({ thinking }: { thinking: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="rounded-xl border border-border/70 bg-muted/40 px-3 py-2 text-xs">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center justify-between gap-2 font-medium text-muted-foreground hover:text-foreground transition-colors"
+      >
+        <span className="inline-flex items-center gap-1.5">
+          <Sparkles className="h-3.5 w-3.5 text-primary/80" />
+          <span>Thought process</span>
+        </span>
+        <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <p className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap border-t border-border/50 pt-2 leading-relaxed text-muted-foreground">
+          {thinking}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function ChatPanel({
   messages,
   mode,
@@ -377,9 +464,15 @@ export function ChatPanel({
     if (next.length > 0) onAddAttachments(next);
   };
 
+  const lastMessage = messages[messages.length - 1];
+  const lastContentLen = lastMessage?.content?.length ?? 0;
+  const lastThinkingLen = lastMessage?.thinking?.length ?? 0;
+
   useEffect(() => {
-    scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, isLoading]);
+    scrollEndRef.current?.scrollIntoView({
+      behavior: isLoading ? "auto" : "smooth",
+    });
+  }, [messages.length, isLoading, lastContentLen, lastThinkingLen]);
 
   useEffect(
     () => () => {
@@ -647,7 +740,63 @@ export function ChatPanel({
             size: file.size,
             dataUrl,
           });
-          onNotify(`Attached PDF "${file.name}". Ask a question to analyze it.`, "success");
+          onNotify(`Attached PDF "${file.name}". Ask a question or convert it to Word/PPT.`, "success");
+        } else if (
+          lower.endsWith(".docx") ||
+          file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        ) {
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(new Error("Failed to read Word file."));
+            reader.readAsDataURL(file);
+          });
+          parsed.push({
+            id: uid("att"),
+            name: file.name,
+            type: "docx",
+            mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            size: file.size,
+            dataUrl,
+          });
+          onNotify(`Attached Word document "${file.name}". Ready to convert to PDF or PPTX.`, "success");
+        } else if (
+          lower.endsWith(".pptx") ||
+          file.type === "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        ) {
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(new Error("Failed to read PowerPoint file."));
+            reader.readAsDataURL(file);
+          });
+          parsed.push({
+            id: uid("att"),
+            name: file.name,
+            type: "pptx",
+            mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            size: file.size,
+            dataUrl,
+          });
+          onNotify(`Attached PowerPoint "${file.name}". Ready to convert to PDF or Word.`, "success");
+        } else if (lower.endsWith(".txt") || lower.endsWith(".md") || file.type === "text/plain") {
+          const textContent = await file.text();
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(new Error("Failed to read text file."));
+            reader.readAsDataURL(file);
+          });
+          parsed.push({
+            id: uid("att"),
+            name: file.name,
+            type: "txt",
+            mimeType: file.type || "text/plain",
+            size: file.size,
+            dataUrl,
+            textContent,
+          });
+          onNotify(`Attached "${file.name}". Ready to convert to PDF, PPTX, or Word.`, "success");
         } else if (videoFile) {
           const objectUrl = URL.createObjectURL(file);
           parsed.push({
@@ -746,7 +895,7 @@ export function ChatPanel({
           ref={fileInputRef}
           type="file"
           multiple
-          accept=".pdf,application/pdf,.csv,.xlsx,.xls,image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov"
+          accept=".pdf,application/pdf,.docx,.pptx,.txt,.md,.csv,.xlsx,.xls,image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov"
           className="hidden"
           onChange={(e) => {
             if (e.target.files?.length) processFiles(e.target.files);
@@ -969,6 +1118,13 @@ export function ChatPanel({
                 desc="Trim, filter & caption"
                 onClick={() => fileInputRef.current?.click()}
               />
+              <BentoTile
+                icon={FileText}
+                tint="bg-sky-500/12 text-sky-400 border-sky-500/20"
+                title="PDF · PPT · Word"
+                desc="Generate & convert docs"
+                onClick={() => onQuickExample("document")}
+              />
             </div>
           </div>
         </div>
@@ -1055,23 +1211,10 @@ export function ChatPanel({
                         /generating ai image/i.test(msg.content) ? (
                           <CreatingImageLoader label="Creating image" />
                         ) : (
-                        <div role="status" aria-live="polite" className="thinking-status max-w-full">
-                          <div className="flex items-center gap-2.5 text-muted-foreground text-sm">
-                            <span className="relative flex h-8 w-8 shrink-0 items-center justify-center">
-                              <span className="absolute inset-0 rounded-xl brand-gradient opacity-25 animate-thinking-glow" />
-                              <span className="absolute inset-0 rounded-xl border border-primary/40 animate-thinking-ring" />
-                              <span className="relative flex h-7 w-7 items-center justify-center rounded-xl brand-gradient text-white shadow-md animate-thinking-mark">
-                                <StarMark className="h-3.5 w-3.5" />
-                              </span>
-                            </span>
-                            <span className="font-medium text-foreground/80">{msg.content.replace(/[.…]+$/, "")}</span>
-                            <span className="inline-flex items-center gap-1 pt-1" aria-hidden="true">
-                              <i className="thinking-dot" />
-                              <i className="thinking-dot [animation-delay:160ms]" />
-                              <i className="thinking-dot [animation-delay:320ms]" />
-                            </span>
-                          </div>
-                        </div>
+                          <ThinkingStatus
+                            label={msg.content.replace(/[.…]+$/, "")}
+                            thinking={msg.thinking}
+                          />
                         )
                       ) : msg.status === "error" ? (
                         <div className="flex items-start gap-2 text-sm text-destructive">
@@ -1080,6 +1223,7 @@ export function ChatPanel({
                         </div>
                       ) : (
                         <div className="space-y-3">
+                          {msg.thinking && <ThoughtDisclosure thinking={msg.thinking} />}
                           <FormattedMessage content={msg.content} />
 
                           {msg.artifact && (
@@ -1131,6 +1275,18 @@ export function ChatPanel({
                                     </span>
                                   </div>
                                 </button>
+                              )}
+                              {msg.artifact.kind === "document" && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <a
+                                    href={msg.artifact.fileUrl}
+                                    download={msg.artifact.fileName}
+                                    className="inline-flex items-center gap-1.5 rounded-xl brand-gradient text-white px-3.5 py-2 text-xs font-semibold shadow-sm hover:opacity-95 transition-opacity"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                    Download {msg.artifact.format.toUpperCase()} ({msg.artifact.fileName})
+                                  </a>
+                                </div>
                               )}
                               <button
                                 onClick={() => msg.artifact && onSelectArtifact(msg.artifact)}

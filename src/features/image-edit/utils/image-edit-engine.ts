@@ -1,4 +1,4 @@
-import type { BackdropStyle, CropAspect, ImageEditParams } from "@/types/chartbot";
+import type { BackdropStyle, CropAspect, ImageEditParams } from "@/shared/types/chartbot";
 
 export const DEFAULT_EDIT_PARAMS: ImageEditParams = {
   removeBackground: false,

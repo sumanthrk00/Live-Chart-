@@ -16,8 +16,8 @@ import {
   Image as ImageIcon,
   Loader2,
 } from "lucide-react";
-import type { CropAspect, ImageArtifact, ImageEditArtifact, ImageEditParams } from "@/types/chartbot";
-import { applyCanvasImageEdits, DEFAULT_EDIT_PARAMS } from "@/lib/image-edit-engine";
+import type { CropAspect, ImageArtifact, ImageEditArtifact, ImageEditParams } from "@/shared/types/chartbot";
+import { applyCanvasImageEdits, DEFAULT_EDIT_PARAMS } from "@/features/image-edit/utils/image-edit-engine";
 import { cn, downloadDataUrl, slugifyFilename } from "@/lib/utils";
 
 interface ImageLightboxProps {

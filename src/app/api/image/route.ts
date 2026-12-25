@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { generateDemoImageDataUrl } from "@/lib/image-demo";
+import { generateDemoImageDataUrl } from "@/features/image/utils/image-demo";
 import { saveMediaFile } from "@/lib/server-storage";
 import { uid } from "@/lib/utils";
-import type { ImageArtifact } from "@/types/chartbot";
+import type { ImageArtifact } from "@/shared/types/chartbot";
 
 const requestSchema = z.object({
   prompt: z.string().min(1),

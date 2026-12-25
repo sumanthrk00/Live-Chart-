@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatSession, HistoryItem } from "@/types/chartbot";
+import type { ChatMessage, ChatSession, HistoryItem } from "@/shared/types/chartbot";
 
 const DB_NAME = "chartbot_store_v1";
 const DB_VERSION = 1;

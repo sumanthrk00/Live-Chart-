@@ -1,6 +1,6 @@
-export type GenerationKind = "chat" | "chart" | "image" | "edit" | "video";
+export type GenerationKind = "chat" | "chart" | "image" | "edit" | "video" | "document";
 
-export type StudioKind = "chart" | "image" | "edit" | "video";
+export type StudioKind = "chart" | "image" | "edit" | "video" | "document";
 
 export type ChartType = "bar" | "line" | "area" | "pie" | "scatter";
 
@@ -144,20 +144,52 @@ export interface VideoArtifact {
   createdAt: string;
 }
 
+export type DocumentFormat = "pdf" | "pptx" | "docx";
+
+export interface DocumentSection {
+  heading: string;
+  body?: string;
+  bullets: string[];
+  speakerNotes?: string;
+  table?: {
+    headers: string[];
+    rows: string[][];
+  };
+}
+
+export interface DocumentArtifact {
+  kind: "document";
+  id: string;
+  title: string;
+  subtitle?: string;
+  format: DocumentFormat;
+  sourceFormat?: DocumentFormat | "txt" | "md" | "prompt";
+  prompt: string;
+  fileName: string;
+  fileUrl: string;
+  sections: DocumentSection[];
+  mode: "live" | "demo";
+  provider: string;
+  note?: string;
+  createdAt: string;
+}
+
 export type ChartBotArtifact =
   | ChartArtifact
   | ImageArtifact
   | ImageEditArtifact
-  | VideoArtifact;
+  | VideoArtifact
+  | DocumentArtifact;
 
 export interface Attachment {
   id: string;
   name: string;
-  type: "csv" | "excel" | "image" | "pdf" | "video";
+  type: "csv" | "excel" | "image" | "pdf" | "video" | "docx" | "pptx" | "txt";
   mimeType: string;
   size: number;
-  dataUrl?: string; // for image preview & edit
+  dataUrl?: string; // for image, pdf, docx, pptx
   objectUrl?: string; // for uploaded video playback & editing
+  textContent?: string; // for txt/md files
   rows?: ChartDatum[]; // parsed tabular data
   columns?: string[];
 }
@@ -184,6 +216,7 @@ export interface ChatMessage {
   artifact?: ChartBotArtifact;
   status?: "loading" | "done" | "error";
   error?: string;
+  thinking?: string;
   requestedKind?: GenerationKind | "auto";
   replyMode?: "live" | "demo";
   replyProvider?: string;
@@ -218,5 +251,6 @@ export interface ProviderStatus {
     image: { mode: "live" | "demo"; provider: string };
     edit: { mode: "live" | "demo"; provider: string };
     video: { mode: "live" | "demo"; provider: string };
+    document?: { mode: "live" | "demo"; provider: string };
   };
 }

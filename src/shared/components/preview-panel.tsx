@@ -2,11 +2,12 @@
 
 import React from "react";
 import { BarChart3, Image as ImageIcon, Wand2, Film, Sparkles, Loader2, X } from "lucide-react";
-import type { ChartBotArtifact, GenerationKind } from "@/types/chartbot";
-import { ChartStudio } from "@/components/studios/chart-studio";
-import { ImageStudio } from "@/components/studios/image-studio";
-import { ImageEditStudio } from "@/components/studios/image-edit-studio";
-import { VideoStudio } from "@/components/studios/video-studio";
+import type { ChartBotArtifact, GenerationKind } from "@/shared/types/chartbot";
+import { ChartStudio } from "@/features/chart/components/chart-studio";
+import { ImageStudio } from "@/features/image/components/image-studio";
+import { ImageEditStudio } from "@/features/image-edit/components/image-edit-studio";
+import { VideoStudio } from "@/features/video/components/video-studio";
+import { DocumentStudio } from "@/features/document/components/document-studio";
 
 interface PreviewPanelProps {
   artifact: ChartBotArtifact | null;
@@ -14,7 +15,9 @@ interface PreviewPanelProps {
   onUpdateArtifact: (updated: ChartBotArtifact) => void;
   onSendToEditor: (imageUrl: string, title: string) => void;
   onAnimateAsVideo: (imageUrl: string, title: string) => void;
-  onQuickAction: (action: "chart" | "image" | "edit" | "video") => void;
+  onExportChartAsDocument?: () => void;
+  onExportImageAsDocument?: (title: string, prompt: string) => void;
+  onQuickAction: (action: "chart" | "image" | "edit" | "video" | "document") => void;
   onNotify: (msg: string, tone?: "success" | "error") => void;
   onClose?: () => void;
 }
@@ -24,6 +27,7 @@ const LOADING_LABELS: Record<Exclude<GenerationKind, "chat">, string> = {
   image: "Generating high-resolution artwork…",
   edit: "Applying image edits & lighting…",
   video: "Composing animated video scene…",
+  document: "Building & formatting document…",
 };
 
 export function PreviewPanel({
@@ -32,6 +36,8 @@ export function PreviewPanel({
   onUpdateArtifact,
   onSendToEditor,
   onAnimateAsVideo,
+  onExportChartAsDocument,
+  onExportImageAsDocument,
   onQuickAction,
   onNotify,
   onClose,
@@ -144,6 +150,7 @@ export function PreviewPanel({
         <ChartStudio
           artifact={artifact}
           onUpdate={(updated) => onUpdateArtifact(updated)}
+          onExportAsDocument={onExportChartAsDocument}
           onNotify={onNotify}
         />
       </div>
@@ -158,6 +165,7 @@ export function PreviewPanel({
           artifact={artifact}
           onSendToEditor={onSendToEditor}
           onAnimateAsVideo={onAnimateAsVideo}
+          onExportAsDocument={onExportImageAsDocument}
           onNotify={onNotify}
         />
       </div>
@@ -169,6 +177,19 @@ export function PreviewPanel({
       <div className="relative flex-1 flex flex-col min-h-0">
         {closeButton}
         <ImageEditStudio
+          artifact={artifact}
+          onUpdate={(updated) => onUpdateArtifact(updated)}
+          onNotify={onNotify}
+        />
+      </div>
+    );
+  }
+
+  if (artifact.kind === "document") {
+    return (
+      <div className="relative flex-1 flex flex-col min-h-0">
+        {closeButton}
+        <DocumentStudio
           artifact={artifact}
           onUpdate={(updated) => onUpdateArtifact(updated)}
           onNotify={onNotify}

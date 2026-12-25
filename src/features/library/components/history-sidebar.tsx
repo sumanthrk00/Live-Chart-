@@ -12,8 +12,9 @@ import {
   MessageSquare,
   History,
   Pin,
+  FileText,
 } from "lucide-react";
-import type { GenerationKind, HistoryItem, StudioKind } from "@/types/chartbot";
+import type { GenerationKind, HistoryItem, StudioKind } from "@/shared/types/chartbot";
 import { cn, formatRelativeTime } from "@/lib/utils";
 
 interface HistorySidebarProps {
@@ -34,6 +35,7 @@ const FILTERS: { id: StudioKind | "all" | "pinned"; label: string }[] = [
   { id: "image", label: "Images" },
   { id: "edit", label: "Edits" },
   { id: "video", label: "Videos" },
+  { id: "document", label: "Docs" },
 ];
 
 export function KindIcon({ kind, className }: { kind: GenerationKind; className?: string }) {
@@ -41,6 +43,7 @@ export function KindIcon({ kind, className }: { kind: GenerationKind; className?
   if (kind === "chart") return <BarChart3 className={cn("w-3.5 h-3.5 text-indigo-400", className)} />;
   if (kind === "image") return <ImageIcon className={cn("w-3.5 h-3.5 text-rose-400", className)} />;
   if (kind === "edit") return <Wand2 className={cn("w-3.5 h-3.5 text-violet-400", className)} />;
+  if (kind === "document") return <FileText className={cn("w-3.5 h-3.5 text-emerald-500", className)} />;
   return <Film className={cn("w-3.5 h-3.5 text-amber-400", className)} />;
 }
 
@@ -89,9 +92,6 @@ export function HistorySidebar({
           <div className="flex items-center gap-2">
             <History className="w-4 h-4 text-primary" />
             <span className="text-sm font-semibold tracking-tight">Library</span>
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-mono text-muted-foreground">
-              {items.length}
-            </span>
           </div>
           <div className="flex items-center gap-1">
             {items.length > 0 && (

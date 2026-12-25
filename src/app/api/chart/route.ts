@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { buildLocalChartArtifact, CHART_PALETTE, computeInsights } from "@/lib/chart-parser";
+import { buildLocalChartArtifact, CHART_PALETTE, computeInsights } from "@/features/chart/utils/chart-parser";
 import { uid } from "@/lib/utils";
-import type { ChartArtifact, ChartDatum, ChartSeries, ChartType } from "@/types/chartbot";
+import type { ChartArtifact, ChartDatum, ChartSeries, ChartType } from "@/shared/types/chartbot";
 
 const requestSchema = z.object({
   prompt: z.string().min(1),

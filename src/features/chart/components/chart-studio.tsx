@@ -39,17 +39,19 @@ import {
   Grid3x3,
   Tag,
   Palette,
+  Presentation,
 } from "lucide-react";
-import type { ChartArtifact, ChartType } from "@/types/chartbot";
-import { CHART_PALETTE, computeInsights } from "@/lib/chart-parser";
-import { exportChartAsCsv, exportChartAsPng, exportChartAsSvg } from "@/lib/chart-export";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import type { ChartArtifact, ChartType } from "@/shared/types/chartbot";
+import { CHART_PALETTE, computeInsights } from "@/features/chart/utils/chart-parser";
+import { exportChartAsCsv, exportChartAsPng, exportChartAsSvg } from "@/features/chart/utils/chart-export";
+import { Button } from "@/shared/components/ui/button";
+import { Badge } from "@/shared/components/ui/badge";
 import { cn } from "@/lib/utils";
 
 interface ChartStudioProps {
   artifact: ChartArtifact;
   onUpdate: (updated: ChartArtifact) => void;
+  onExportAsDocument?: () => void;
   onNotify: (msg: string, tone?: "success" | "error") => void;
 }
 
@@ -68,7 +70,7 @@ const COLOR_THEMES: { id: string; label: string; colors: string[] }[] = [
   { id: "ocean", label: "Ocean", colors: ["#0ea5e9", "#2563eb", "#6366f1", "#06b6d4", "#38bdf8"] },
 ];
 
-export function ChartStudio({ artifact, onUpdate, onNotify }: ChartStudioProps) {
+export function ChartStudio({ artifact, onUpdate, onExportAsDocument, onNotify }: ChartStudioProps) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
@@ -255,6 +257,12 @@ export function ChartStudio({ artifact, onUpdate, onNotify }: ChartStudioProps) 
             <FileCode2 className="w-3.5 h-3.5" />
             SVG
           </Button>
+          {onExportAsDocument && (
+            <Button variant="outline" size="xs" onClick={onExportAsDocument} title="Convert chart to PowerPoint slide deck">
+              <Presentation className="w-3.5 h-3.5 text-amber-500" />
+              To PPTX
+            </Button>
+          )}
           <Button size="xs" onClick={handleExportPng} disabled={exporting === "png"}>
             <Download className="w-3.5 h-3.5" />
             {exporting === "png" ? "Saving..." : "PNG"}

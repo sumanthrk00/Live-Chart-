@@ -21,11 +21,11 @@ import type {
   GenerationKind,
   HistoryItem,
   ImageEditArtifact,
-} from "@/types/chartbot";
-import { detectIntent } from "@/lib/intent";
-import { createSampleEditableImageSvg } from "@/lib/image-demo";
-import { applyCanvasImageEdits, DEFAULT_EDIT_PARAMS, parseEditInstruction } from "@/lib/image-edit-engine";
-import { DEFAULT_VIDEO_EDIT_PARAMS, parseVideoEditInstruction } from "@/lib/video-renderer";
+} from "@/shared/types/chartbot";
+import { detectDocumentFormat, detectIntent } from "@/features/chat/utils/intent";
+import { createSampleEditableImageSvg } from "@/features/image/utils/image-demo";
+import { applyCanvasImageEdits, DEFAULT_EDIT_PARAMS, parseEditInstruction } from "@/features/image-edit/utils/image-edit-engine";
+import { DEFAULT_VIDEO_EDIT_PARAMS, parseVideoEditInstruction } from "@/features/video/utils/video-renderer";
 import {
   clearAllStoredData,
   loadHistory,
@@ -35,13 +35,13 @@ import {
   saveSessions,
 } from "@/lib/storage";
 import { cn, uid } from "@/lib/utils";
-import { ChatSidebar } from "@/components/chat-sidebar";
-import { HistorySidebar } from "@/components/history-sidebar";
-import { ChatPanel } from "@/components/chat-panel";
-import { PreviewPanel } from "@/components/preview-panel";
-import { AboutDialog } from "@/components/about-dialog";
-import { CommandPalette } from "@/components/command-palette";
-import { ImageLightbox } from "@/components/image-lightbox";
+import { ChatSidebar } from "@/features/chat/components/chat-sidebar";
+import { HistorySidebar } from "@/features/library/components/history-sidebar";
+import { ChatPanel } from "@/features/chat/components/chat-panel";
+import { PreviewPanel } from "@/shared/components/preview-panel";
+import { AboutDialog } from "@/shared/components/about-dialog";
+import { CommandPalette } from "@/shared/components/command-palette";
+import { ImageLightbox } from "@/features/image/components/image-lightbox";
 
 interface Toast {
   id: string;
@@ -236,7 +236,9 @@ export function ChartBotApp() {
                 ? "Generating AI image…"
                 : intent === "edit"
                   ? "Applying image edits…"
-                  : "Preparing video studio…",
+                  : intent === "document"
+                    ? "Building document…"
+                    : "Preparing video studio…",
         status: "loading",
         createdAt: new Date().toISOString(),
       };
@@ -249,7 +251,7 @@ export function ChartBotApp() {
       setMessages((prev) => [...prev, userMessage, loadingMessage]);
       setAttachments([]);
       setLoadingKind(intent);
-      if (intent === "chart" || intent === "video") setStudioOpen(true);
+      if (intent === "chart" || intent === "video" || intent === "document") setStudioOpen(true);
       else setStudioOpen(false);
 
       try {
@@ -288,17 +290,13 @@ export function ChartBotApp() {
             const decoder = new TextDecoder();
             let buffer = "";
             let accumulated = "";
+            let accumulatedThinking = "";
+            let doneReceived = false;
             let replyMode: "live" | "demo" | undefined;
             let replyProvider: string | undefined;
 
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              buffer += decoder.decode(value, { stream: true });
-              const events = buffer.split("\n\n");
-              buffer = events.pop() ?? "";
-
-              for (const rawEvent of events) {
+            const processSseEvents = (chunks: string[]) => {
+              for (const rawEvent of chunks) {
                 const dataLine = rawEvent
                   .split("\n")
                   .find((l) => l.startsWith("data:"));
@@ -308,6 +306,20 @@ export function ChartBotApp() {
                   if (evt.type === "meta") {
                     replyMode = evt.mode;
                     replyProvider = evt.provider;
+                  } else if (evt.type === "thinking" && typeof evt.text === "string") {
+                    accumulatedThinking += evt.text;
+                    setMessages((prev) =>
+                      prev.map((m) =>
+                        m.id === assistantMsgId
+                          ? {
+                              ...m,
+                              thinking: accumulatedThinking,
+                              replyMode,
+                              replyProvider,
+                            }
+                          : m
+                      )
+                    );
                   } else if (evt.type === "delta" && typeof evt.text === "string") {
                     accumulated += evt.text;
                     setMessages((prev) =>
@@ -316,6 +328,7 @@ export function ChartBotApp() {
                           ? {
                               ...m,
                               content: accumulated,
+                              thinking: accumulatedThinking || m.thinking,
                               replyMode,
                               replyProvider,
                               status: "done",
@@ -324,13 +337,17 @@ export function ChartBotApp() {
                       )
                     );
                   } else if (evt.type === "done") {
+                    doneReceived = true;
                     const finalReply = typeof evt.reply === "string" ? evt.reply : accumulated;
+                    const finalThinking =
+                      typeof evt.thinking === "string" ? evt.thinking : accumulatedThinking || undefined;
                     setMessages((prev) =>
                       prev.map((m) =>
                         m.id === assistantMsgId
                           ? {
                               ...m,
                               content: finalReply,
+                              thinking: finalThinking,
                               replyMode: evt.mode ?? replyMode,
                               replyProvider: evt.provider ?? replyProvider,
                               status: "done",
@@ -342,6 +359,40 @@ export function ChartBotApp() {
                 } catch {
                   // ignore malformed SSE chunk
                 }
+              }
+            };
+
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+              const events = buffer.split("\n\n");
+              buffer = events.pop() ?? "";
+              processSseEvents(events);
+            }
+
+            if (buffer.trim()) {
+              processSseEvents([buffer]);
+            }
+
+            if (!doneReceived) {
+              if (accumulated.trim()) {
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantMsgId
+                      ? {
+                          ...m,
+                          content: accumulated,
+                          thinking: accumulatedThinking || m.thinking,
+                          replyMode,
+                          replyProvider,
+                          status: "done",
+                        }
+                      : m
+                  )
+                );
+              } else {
+                throw new Error("The assistant did not return a response. Please try again.");
               }
             }
             return;
@@ -372,6 +423,7 @@ export function ChartBotApp() {
           const res = await fetch("/api/chart", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
             body: JSON.stringify({
               prompt,
               rows: tableAtt?.rows,
@@ -387,6 +439,7 @@ export function ChartBotApp() {
           const res = await fetch("/api/image", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
             body: JSON.stringify({ prompt, aspectRatio: "16:9" }),
           });
           const data = await res.json();
@@ -422,6 +475,7 @@ export function ChartBotApp() {
             const res = await fetch("/api/edit", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
+              signal: controller.signal,
               body: JSON.stringify(safePayload),
             });
             if (res.ok) data = await res.json();
@@ -462,6 +516,44 @@ export function ChartBotApp() {
           replyText =
             data.message ||
             `Opened your image in the **Photo Editor** (${summary.join(", ")}). Use the **Adjust, Crop & Rotate, Background, and Text** tabs!`;
+        } else if (intent === "document") {
+          const docAtt = usedAttachments.find(
+            (a) => a.type === "pdf" || a.type === "docx" || a.type === "pptx" || a.type === "txt"
+          );
+          const targetFormat = detectDocumentFormat(prompt, usedAttachments);
+          const convertingActiveDoc =
+            !docAtt &&
+            activeArtifact?.kind === "document" &&
+            /\b(convert|export|turn|save|make)\b/i.test(prompt);
+
+          const res = await fetch("/api/document", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify(
+              convertingActiveDoc && activeArtifact?.kind === "document"
+                ? {
+                    prompt,
+                    format: targetFormat,
+                    sourceFormat: activeArtifact.format,
+                    title: activeArtifact.title,
+                    subtitle: activeArtifact.subtitle,
+                    sections: activeArtifact.sections,
+                  }
+                : {
+                    prompt,
+                    format: targetFormat,
+                    history: historySnapshot,
+                    sourceFileName: docAtt?.name,
+                    sourceFileDataUrl: docAtt?.dataUrl,
+                    sourceText: docAtt?.textContent,
+                  }
+            ),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Document generation failed.");
+          artifact = data.artifact;
+          replyText = data.message;
         } else {
           const vidAtt = usedAttachments.find((a) => a.type === "video" && a.objectUrl);
           const imgAtt = usedAttachments.find((a) => a.type === "image" && a.dataUrl);
@@ -534,6 +626,7 @@ export function ChartBotApp() {
             const res = await fetch("/api/video", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
+              signal: controller.signal,
               body: JSON.stringify({
                 prompt,
                 sourceImageUrl: imgAtt?.dataUrl,
@@ -597,7 +690,7 @@ export function ChartBotApp() {
   );
 
   const handleQuickExample = useCallback(
-    (kind: "chart" | "image" | "edit" | "video") => {
+    (kind: "chart" | "image" | "edit" | "video" | "document") => {
       if (kind === "chart") {
         runGeneration(
           "Create a bar chart of sales by month: Jan 120, Feb 150, Mar 185, Apr 210, May 240, Jun 275",
@@ -606,6 +699,8 @@ export function ChartBotApp() {
         );
       } else if (kind === "image") {
         runGeneration("Generate an image of a futuristic city at night", [], "image");
+      } else if (kind === "document") {
+        runGeneration("Create a PDF report on Artificial Intelligence in Healthcare", [], "document");
       } else if (kind === "edit") {
         const sampleAtt: Attachment = {
           id: uid("sample"),
@@ -822,7 +917,6 @@ export function ChartBotApp() {
         sessions={sessions}
         activeSessionId={activeSessionId}
         mode={mode}
-        libraryCount={history.length}
         mounted={mounted}
         isDark={resolvedTheme === "dark"}
         onNewChat={() => {
@@ -948,6 +1042,29 @@ export function ChartBotApp() {
                 onUpdateArtifact={handleUpdateArtifact}
                 onSendToEditor={handleSendToEditor}
                 onAnimateAsVideo={handleAnimateAsVideo}
+                onExportChartAsDocument={() => {
+                  if (activeArtifact?.kind !== "chart") return;
+                  const rowsSummary = activeArtifact.data
+                    .slice(0, 8)
+                    .map((row) =>
+                      `${row[activeArtifact.xKey]}: ${activeArtifact.series
+                        .map((s) => `${s.label} = ${row[s.key]}`)
+                        .join(", ")}`
+                    )
+                    .join("; ");
+                  runGeneration(
+                    `Create a PowerPoint presentation for the chart "${activeArtifact.title}". Key insights: ${activeArtifact.insights || "Data breakdown"}. Data points: ${rowsSummary}`,
+                    [],
+                    "document"
+                  );
+                }}
+                onExportImageAsDocument={(title, prompt) => {
+                  runGeneration(
+                    `Create a PowerPoint slide deck presenting "${title}" based on: ${prompt}`,
+                    [],
+                    "document"
+                  );
+                }}
                 onQuickAction={handleQuickExample}
                 onNotify={notify}
                 onClose={() => setStudioOpen(false)}

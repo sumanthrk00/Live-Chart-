@@ -16,10 +16,10 @@ import {
   Type,
   Info,
 } from "lucide-react";
-import type { BackdropStyle, CropAspect, ImageEditArtifact, ImageEditParams } from "@/types/chartbot";
-import { applyCanvasImageEdits, DEFAULT_EDIT_PARAMS } from "@/lib/image-edit-engine";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import type { BackdropStyle, CropAspect, ImageEditArtifact, ImageEditParams } from "@/shared/types/chartbot";
+import { applyCanvasImageEdits, DEFAULT_EDIT_PARAMS } from "@/features/image-edit/utils/image-edit-engine";
+import { Button } from "@/shared/components/ui/button";
+import { Badge } from "@/shared/components/ui/badge";
 import { cn, downloadDataUrl, slugifyFilename } from "@/lib/utils";
 
 interface ImageEditStudioProps {

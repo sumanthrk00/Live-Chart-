@@ -1,4 +1,4 @@
-import type { ChartArtifact, ChartDatum, ChartSeries, ChartType } from "@/types/chartbot";
+import type { ChartArtifact, ChartDatum, ChartSeries, ChartType } from "@/shared/types/chartbot";
 import { uid } from "@/lib/utils";
 
 export const CHART_PALETTE = [

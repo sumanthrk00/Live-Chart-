@@ -18,8 +18,8 @@ import {
   CornerDownLeft,
   Pin,
 } from "lucide-react";
-import type { GenerationKind, HistoryItem } from "@/types/chartbot";
-import { KindIcon } from "@/components/history-sidebar";
+import type { GenerationKind, HistoryItem } from "@/shared/types/chartbot";
+import { KindIcon } from "@/features/library/components/history-sidebar";
 import { cn } from "@/lib/utils";
 
 interface CommandAction {
@@ -130,7 +130,7 @@ export function CommandPalette({
       {
         id: "act-library",
         label: "Toggle Library Drawer",
-        hint: `${history.length} saved items`,
+        hint: "Open saved creations",
         group: "Actions",
         icon: <History className="w-4 h-4" />,
         onSelect: onToggleLibrary,

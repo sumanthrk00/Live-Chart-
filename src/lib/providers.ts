@@ -1,7 +1,10 @@
-import type { ProviderStatus } from "@/types/chartbot";
+import type { ProviderStatus } from "@/shared/types/chartbot";
 
 export function getProviderStatus(): ProviderStatus {
   const geminiKey = Boolean(process.env.GEMINI_API_KEY?.trim());
+  const geminiDocKey = Boolean(
+    process.env.GEMINI_DOCUMENT_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim()
+  );
   const groqKey = Boolean(process.env.GROQ_API_KEY?.trim());
   const openrouterKey = Boolean(process.env.OPENROUTER_API_KEY?.trim());
   const openaiKey = Boolean(process.env.OPENAI_API_KEY?.trim());
@@ -63,6 +66,9 @@ export function getProviderStatus(): ProviderStatus {
         : replicateKey
           ? { mode: "live", provider: `Replicate (${process.env.REPLICATE_VIDEO_MODEL || "luma/ray"})` }
           : { mode: "live", provider: "Cinematic AI Keyframe + WebM Studio" },
+      document: geminiDocKey
+        ? { mode: "live", provider: `Google Gemini (${geminiTextModel}) + PDF/PPTX/DOCX Studio` }
+        : { mode: "live", provider: "Orbyntra PDF · PPTX · DOCX Studio" },
     },
   };
 }

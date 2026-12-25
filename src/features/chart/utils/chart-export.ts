@@ -1,4 +1,4 @@
-import type { ChartArtifact } from "@/types/chartbot";
+import type { ChartArtifact } from "@/shared/types/chartbot";
 import { downloadBlob, slugifyFilename } from "@/lib/utils";
 
 function serializeSvgElement(container: HTMLElement): { svgString: string; width: number; height: number } {

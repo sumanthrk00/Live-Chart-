@@ -1,4 +1,4 @@
-import type { Attachment, GenerationKind, VideoScenePreset } from "@/types/chartbot";
+import type { Attachment, DocumentFormat, GenerationKind, VideoScenePreset } from "@/shared/types/chartbot";
 
 function isExplicitImageRequest(text: string): boolean {
   const asksToCreate = /\b(generate|create|make|draw|paint|render|design|show|provide|give)\b/.test(text);
@@ -18,12 +18,25 @@ export function detectIntent(
   const hasTabular = attachments.some((a) => a.type === "csv" || a.type === "excel");
   const hasImage = attachments.some((a) => a.type === "image");
   const hasPdf = attachments.some((a) => a.type === "pdf");
+  const hasDocFile = attachments.some((a) => a.type === "docx" || a.type === "pptx" || a.type === "txt");
   const hasVideo = attachments.some((a) => a.type === "video");
 
+  const wantsDocConversion =
+    /\b(convert|export|turn|transform|save|change)\b/.test(text) &&
+    /\b(pdf|ppt|pptx|powerpoint|slides?|presentation|word|docx|doc)\b/.test(text);
   const asksAboutAttachment = /\b(what(?:'s| is| does| can you)|describe|explain|read|analy[sz]e|identify|summari[sz]e|tell me|answer|extract|translate|is this|are these|who is|where is|when was|how many|how much|which)\b/i.test(text);
+  if ((hasPdf && wantsDocConversion) || hasDocFile) return "document";
   if (hasPdf || (hasImage && asksAboutAttachment)) return "chat";
 
   if (explicitMode !== "auto") return explicitMode;
+
+  const explicitDocument =
+    (/\b(generate|create|make|build|write|prepare|export|convert|draft|give|provide|send|download|save|output)\b/.test(text) &&
+      /\b(pdf|ppt|pptx|powerpoint|presentation|slides?|word\s*(?:file|doc|document)?|docx)\b/.test(text)) ||
+    /\b(pdf|ppt|pptx|powerpoint|word\s*(?:file|doc|document)?|docx)\s+(on|about|for|of|version)\b/.test(text) ||
+    /\b(?:in|as|into)\s+(?:a\s+|the\s+)?(pdf|ppt|pptx|powerpoint|word|docx)(?:\s+format|\s+file|\s+document)?\b/.test(text) ||
+    wantsDocConversion;
+  if (explicitDocument) return "document";
 
   // Anatomy diagram requests should produce a labeled visual image, never a text-only flowchart/ER diagram.
   if (
@@ -119,4 +132,23 @@ export function parseDurationSeconds(prompt: string): number {
     return Math.min(12, Math.max(2, val));
   }
   return 5;
+}
+
+export function detectDocumentFormat(
+  prompt: string,
+  attachments: Attachment[] = []
+): DocumentFormat {
+  const text = prompt.toLowerCase();
+  // Check target conversion phrasing first ("to pdf", "into word", "to pptx")
+  const toMatch = text.match(/\b(?:to|into|as)\s+(pdf|pptx?|powerpoint|slides?|word|docx)\b/);
+  const candidate = toMatch?.[1] || text;
+  if (/\b(pptx?|powerpoint|slides?|presentation)\b/.test(candidate)) return "pptx";
+  if (/\b(docx|word)\b/.test(candidate)) return "docx";
+  if (/\bpdf\b/.test(candidate)) return "pdf";
+
+  const attached = attachments[0]?.type;
+  if (attached === "pdf") return "docx";
+  if (attached === "docx") return "pdf";
+  if (attached === "pptx") return "pdf";
+  return "pdf";
 }

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { detectVideoScene, parseDurationSeconds } from "@/lib/intent";
+import { detectVideoScene, parseDurationSeconds } from "@/features/chat/utils/intent";
 import { saveMediaFile } from "@/lib/server-storage";
 import { uid } from "@/lib/utils";
-import type { VideoArtifact } from "@/types/chartbot";
+import type { VideoArtifact } from "@/shared/types/chartbot";
 
 const requestSchema = z.object({
   prompt: z.string().min(1),

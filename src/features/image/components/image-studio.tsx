@@ -1,16 +1,17 @@
 "use client";
 
 import React, { useState } from "react";
-import { Download, Film, Wand2, Maximize2, Minimize2, Info } from "lucide-react";
-import type { ImageArtifact } from "@/types/chartbot";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Download, Film, Wand2, Maximize2, Minimize2, Info, Presentation } from "lucide-react";
+import type { ImageArtifact } from "@/shared/types/chartbot";
+import { Button } from "@/shared/components/ui/button";
+import { Badge } from "@/shared/components/ui/badge";
 import { downloadDataUrl, slugifyFilename } from "@/lib/utils";
 
 interface ImageStudioProps {
   artifact: ImageArtifact;
   onSendToEditor: (imageUrl: string, title: string) => void;
   onAnimateAsVideo: (imageUrl: string, title: string) => void;
+  onExportAsDocument?: (title: string, prompt: string) => void;
   onNotify: (msg: string, tone?: "success" | "error") => void;
 }
 
@@ -37,6 +38,7 @@ export function ImageStudio({
   artifact,
   onSendToEditor,
   onAnimateAsVideo,
+  onExportAsDocument,
   onNotify,
 }: ImageStudioProps) {
   const [zoomed, setZoomed] = useState(false);
@@ -91,6 +93,17 @@ export function ImageStudio({
             <Film className="w-3.5 h-3.5" />
             Animate
           </Button>
+          {onExportAsDocument && (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => onExportAsDocument(artifact.title, artifact.prompt)}
+              title="Convert this visual concept into a PowerPoint slide deck"
+            >
+              <Presentation className="w-3.5 h-3.5 text-amber-500" />
+              To Slides
+            </Button>
+          )}
           <Button variant="outline" size="icon-sm" onClick={() => setZoomed((z) => !z)} title="Toggle fit/zoom">
             {zoomed ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </Button>

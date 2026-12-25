@@ -1,4 +1,4 @@
-import type { VideoEditParams, VideoFilterPreset, VideoScenePreset } from "@/types/chartbot";
+import type { VideoEditParams, VideoFilterPreset, VideoScenePreset } from "@/shared/types/chartbot";
 
 export const DEFAULT_VIDEO_EDIT_PARAMS: VideoEditParams = {
   trimStart: 0,

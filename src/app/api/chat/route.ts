@@ -20,13 +20,20 @@ const requestSchema = z.object({
 
 type ChatAttachment = { name: string; type: "image" | "pdf"; mimeType: string; dataUrl: string };
 
-const SYSTEM_PROMPT = `You are Orbyntra, a helpful, clear, and concise AI assistant inside an all-in-one visual studio app.
-You can answer ANY general question (science, math, coding, writing, business, data analysis, everyday questions).
+function buildSystemPrompt(): string {
+  const now = new Date();
+  const currentDate = now.toISOString().slice(0, 10);
+  const currentTime = now.toUTCString();
+  return `You are Orbyntra, a helpful, clear, and concise AI assistant inside an all-in-one visual & document studio app.
+Current date & time (UTC): ${currentTime} (${currentDate}). Always use this as the present date when answering time-sensitive or current-day questions.
+You can answer ANY general question (science, math, coding, writing, business, data analysis, world geography, current weather, and everyday questions).
 You also live inside a studio where users can:
 - Generate interactive charts (bar, line, area, pie, scatter) from prompts or CSV/Excel uploads
 - Generate images from text prompts
 - Edit uploaded images (transparent background, lighting, crop, rotate, text)
 - Generate and edit short videos with WebM export
+- Generate PDF (.pdf), PowerPoint (.pptx), and Word (.docx) documents from prompts, and convert between PDF, PPTX, DOCX, and TXT/MD files
+- Access live world information (country data, Wikipedia facts, instant answers, and live city weather)
 
 Formatting rules:
 - Structure every conceptual, technical, "what is", "how does", process, comparison, or step-by-step answer cleanly with:
@@ -41,9 +48,11 @@ Formatting rules:
   - Always wrap node labels containing spaces, parentheses, colons, slashes, or punctuation in double quotes, e.g. \`A["Source Code (.java)"] --> B["Bytecode (.class)"]\`.
   - Never put HTML tags like <br/> inside node labels.
   - Do not use special characters inside node IDs (use A, B, C1, etc.).`;
+}
 
 interface ChatResult {
   reply: string;
+  thinking?: string;
   provider: string;
   mode: "live" | "demo";
 }
@@ -54,17 +63,47 @@ interface ProviderAttemptError {
   detail: string;
 }
 
+function getGeminiCandidateModels(): string[] {
+  const configured = process.env.GEMINI_TEXT_MODEL?.trim();
+  return Array.from(
+    new Set(
+      [
+        configured,
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash",
+      ].filter((m): m is string => Boolean(m))
+    )
+  );
+}
+
+function splitGeminiParts(
+  parts: Array<{ text?: string; thought?: boolean }> | undefined
+): { thoughtText: string; answerText: string } {
+  let thoughtText = "";
+  let answerText = "";
+  for (const part of parts ?? []) {
+    if (!part?.text) continue;
+    if (part.thought) {
+      thoughtText += part.text;
+    } else {
+      answerText += part.text;
+    }
+  }
+  return { thoughtText, answerText };
+}
+
 async function tryGeminiStream(
   message: string,
   history: { role: "user" | "assistant"; content: string }[],
   errors: ProviderAttemptError[],
   attachments: ChatAttachment[] = [],
-  onDelta: (chunk: string) => void
+  onDelta: (chunk: string, model: string) => void,
+  onThinking?: (chunk: string, model: string) => void
 ): Promise<ChatResult | null> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
 
-  const model = process.env.GEMINI_TEXT_MODEL?.trim() || "gemini-3.5-flash-lite";
   const attachmentParts = attachments.flatMap((attachment) => {
     const match = attachment.dataUrl.match(/^data:([^;,]+);base64,(.+)$/);
     if (!match) return [];
@@ -81,63 +120,78 @@ async function tryGeminiStream(
     { role: "user", parts: [{ text: message }, ...attachmentParts] },
   ];
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(25000),
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        contents,
-        generationConfig: { temperature: 0.6 },
-      }),
+  for (const model of getGeminiCandidateModels()) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(30000),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: buildSystemPrompt() }] },
+          contents,
+          generationConfig: { temperature: 0.6 },
+        }),
+      }
+    );
+
+    if (!res.ok || !res.body) {
+      const errBody = await res.json().catch(() => null);
+      errors.push({
+        provider: `Google Gemini (${model})`,
+        status: res.status,
+        detail: errBody?.error?.message || res.statusText,
+      });
+      continue;
     }
-  );
 
-  if (!res.ok || !res.body) {
-    const errBody = await res.json().catch(() => null);
-    errors.push({
-      provider: `Google Gemini (${model})`,
-      status: res.status,
-      detail: errBody?.error?.message || res.statusText,
-    });
-    return null;
-  }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let full = "";
+    let fullThinking = "";
 
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let full = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line.startsWith("data:")) continue;
-      const payload = line.slice(5).trim();
-      if (!payload || payload === "[DONE]") continue;
-      try {
-        const parsed = JSON.parse(payload);
-        const text = parsed?.candidates?.[0]?.content?.parts
-          ?.map((p: { text?: string }) => p.text || "")
-          .join("");
-        if (text) {
-          full += text;
-          onDelta(text);
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === "[DONE]") continue;
+        try {
+          const parsed = JSON.parse(payload);
+          const { thoughtText, answerText } = splitGeminiParts(
+            parsed?.candidates?.[0]?.content?.parts
+          );
+          if (thoughtText) {
+            fullThinking += thoughtText;
+            onThinking?.(thoughtText, model);
+          }
+          if (answerText) {
+            full += answerText;
+            onDelta(answerText, model);
+          }
+        } catch {
+          // ignore partial JSON chunks
         }
-      } catch {
-        // ignore partial JSON chunks
       }
     }
+
+    if (full.trim()) {
+      return {
+        reply: full.trim(),
+        thinking: fullThinking.trim() || undefined,
+        provider: `Google Gemini (${model})`,
+        mode: "live",
+      };
+    }
   }
 
-  if (!full.trim()) return null;
-  return { reply: full.trim(), provider: `Google Gemini (${model})`, mode: "live" };
+  return null;
 }
 
 async function tryGemini(
@@ -149,7 +203,6 @@ async function tryGemini(
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
 
-  const model = process.env.GEMINI_TEXT_MODEL?.trim() || "gemini-3.5-flash-lite";
   const attachmentParts = attachments.flatMap((attachment) => {
     const match = attachment.dataUrl.match(/^data:([^;,]+);base64,(.+)$/);
     if (!match) return [];
@@ -166,37 +219,47 @@ async function tryGemini(
     { role: "user", parts: [{ text: message }, ...attachmentParts] },
   ];
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(12000),
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        contents,
-        generationConfig: { temperature: 0.6 },
-      }),
+  for (const model of getGeminiCandidateModels()) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: buildSystemPrompt() }] },
+          contents,
+          generationConfig: { temperature: 0.6 },
+        }),
+      }
+    );
+
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => null);
+      errors.push({
+        provider: `Google Gemini (${model})`,
+        status: res.status,
+        detail: errBody?.error?.message || res.statusText,
+      });
+      continue;
     }
-  );
+    const data = await res.json();
+    const { thoughtText, answerText } = splitGeminiParts(
+      data?.candidates?.[0]?.content?.parts
+    );
+    const reply = answerText.trim();
 
-  if (!res.ok) {
-    const errBody = await res.json().catch(() => null);
-    errors.push({
-      provider: `Google Gemini (${model})`,
-      status: res.status,
-      detail: errBody?.error?.message || res.statusText,
-    });
-    return null;
+    if (reply) {
+      return {
+        reply,
+        thinking: thoughtText.trim() || undefined,
+        provider: `Google Gemini (${model})`,
+        mode: "live",
+      };
+    }
   }
-  const data = await res.json();
-  const reply = data?.candidates?.[0]?.content?.parts
-    ?.map((p: { text?: string }) => p.text || "")
-    .join("")
-    .trim();
 
-  if (!reply) return null;
-  return { reply, provider: `Google Gemini (${model})`, mode: "live" };
+  return null;
 }
 
 async function tryOpenAiCompatibleStream(
@@ -223,7 +286,7 @@ async function tryOpenAiCompatibleStream(
       image_url: { url: attachment.dataUrl, detail: "auto" },
     }));
   const messages = [
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: buildSystemPrompt() },
     ...options.history.slice(-10).map((h) => ({ role: h.role, content: h.content })),
     {
       role: "user",
@@ -313,7 +376,7 @@ async function tryOpenAiCompatible(
       image_url: { url: attachment.dataUrl, detail: "auto" },
     }));
   const messages = [
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: buildSystemPrompt() },
     ...options.history.slice(-10).map((h) => ({ role: h.role, content: h.content })),
     {
       role: "user",
@@ -680,6 +743,137 @@ async function tryFreeDuckDuckGo(
   };
 }
 
+function shouldFetchWorldContext(message: string): boolean {
+  const trimmed = message.trim();
+  if (trimmed.length < 4) return false;
+  if (/^(hi|hello|hey|good morning|good afternoon|good evening|yo|sup)\b[!. ]*$/i.test(trimmed)) {
+    return false;
+  }
+  if (/^[\d\s+\-*/().%^]+$/.test(trimmed)) return false;
+  return true;
+}
+
+async function tryFreeRestCountries(query: string): Promise<{ summary: string; title: string } | null> {
+  const cleaned = query
+    .replace(/^(capital of|population of|currency of|language of|languages in|where is|tell me about|country)\s+/i, "")
+    .replace(/[?!.]+$/g, "")
+    .trim();
+  if (cleaned.length < 2 || cleaned.length > 60) return null;
+
+  try {
+    const res = await fetch(
+      `https://restcountries.com/v3.1/name/${encodeURIComponent(cleaned)}?fields=name,capital,region,subregion,population,area,languages,currencies,timezones`,
+      { headers: { "User-Agent": "Orbyntra/1.0" }, signal: AbortSignal.timeout(2500) }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const country = Array.isArray(data) ? data[0] : null;
+    if (!country?.name?.common) return null;
+
+    const capitals = Array.isArray(country.capital) && country.capital.length ? country.capital.join(", ") : "N/A";
+    const langs = country.languages ? Object.values(country.languages).join(", ") : "N/A";
+    const currencies = country.currencies
+      ? Object.values(country.currencies as Record<string, { name?: string; symbol?: string }>)
+          .map((c) => (c.symbol ? `${c.name} (${c.symbol})` : c.name))
+          .filter(Boolean)
+          .join(", ")
+      : "N/A";
+    const pop = typeof country.population === "number" ? country.population.toLocaleString() : "N/A";
+    const area = typeof country.area === "number" ? `${country.area.toLocaleString()} km²` : "N/A";
+    const region = [country.subregion, country.region].filter(Boolean).join(", ");
+
+    const summary = [
+      `**${country.name.common}** (${country.name.official || country.name.common})`,
+      `- **Capital:** ${capitals}`,
+      `- **Region:** ${region || "N/A"}`,
+      `- **Population:** ${pop}`,
+      `- **Area:** ${area}`,
+      `- **Languages:** ${langs}`,
+      `- **Currencies:** ${currencies}`,
+    ].join("\n");
+
+    return { title: country.name.common, summary };
+  } catch {
+    return null;
+  }
+}
+
+async function tryFreeLiveWeather(message: string): Promise<string | null> {
+  if (!/\b(weather|temperature|forecast|rain|climate|hot|cold|humid)\b/i.test(message)) {
+    return null;
+  }
+  const cityMatch = message.match(/\b(?:in|at|for|of)\s+([a-zA-Z\s]{2,40}?)(?:\?|$|\b(?:today|now|currently|right now|tomorrow)\b)/i);
+  const city = (cityMatch?.[1] || extractTopic(message)).trim();
+  if (city.length < 2) return null;
+
+  try {
+    const geoRes = await fetch(
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`,
+      { signal: AbortSignal.timeout(2500) }
+    );
+    if (!geoRes.ok) return null;
+    const geo = await geoRes.json();
+    const loc = geo?.results?.[0];
+    if (!loc) return null;
+
+    const wxRes = await fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,apparent_temperature`,
+      { signal: AbortSignal.timeout(2500) }
+    );
+    if (!wxRes.ok) return null;
+    const wx = await wxRes.json();
+    const cur = wx?.current;
+    if (!cur) return null;
+
+    const place = [loc.name, loc.admin1, loc.country].filter(Boolean).join(", ");
+    return `Live Weather in **${place}**: **${cur.temperature_2m}°C** (feels like ${cur.apparent_temperature}°C), Humidity: ${cur.relative_humidity_2m}%, Wind: ${cur.wind_speed_10m} km/h.`;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWorldInformationContext(message: string): Promise<string> {
+  if (!shouldFetchWorldContext(message)) return "";
+
+  const topic = extractTopic(message);
+  if (topic.length < 2) return "";
+
+  const today = new Date().toISOString().slice(0, 10);
+  const snippets: string[] = [];
+
+  const [weatherRes, countryRes, wikiRes, ddgRes] = await Promise.allSettled([
+    tryFreeLiveWeather(message),
+    tryFreeRestCountries(topic),
+    fetch(
+      `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topic.replace(/\s+/g, "_"))}`,
+      { headers: { "User-Agent": "Orbyntra/1.0" }, signal: AbortSignal.timeout(2500) }
+    ).then(async (r) => (r.ok ? r.json() : null)),
+    fetch(
+      `https://api.duckduckgo.com/?q=${encodeURIComponent(topic)}&format=json&no_html=1&skip_disambig=1`,
+      { headers: { "User-Agent": "Orbyntra/1.0" }, signal: AbortSignal.timeout(2500) }
+    ).then(async (r) => (r.ok ? r.json() : null)),
+  ]);
+
+  if (weatherRes.status === "fulfilled" && weatherRes.value) {
+    snippets.push(weatherRes.value);
+  }
+
+  if (countryRes.status === "fulfilled" && countryRes.value) {
+    snippets.push(`Country Data:\n${countryRes.value.summary}`);
+  }
+  if (wikiRes.status === "fulfilled" && wikiRes.value?.extract) {
+    const extract = String(wikiRes.value.extract).slice(0, 550);
+    snippets.push(`Wikipedia (${wikiRes.value.title || topic}): ${extract}`);
+  }
+  if (ddgRes.status === "fulfilled" && ddgRes.value) {
+    const ans = String(ddgRes.value.AbstractText || ddgRes.value.Answer || ddgRes.value.Definition || "").trim();
+    if (ans) snippets.push(`Instant Fact: ${ans.slice(0, 400)}`);
+  }
+
+  if (snippets.length === 0) return "";
+  return `\n\n[Live World Information Context (Date: ${today}) — use these verified facts if relevant to the user's question]\n${snippets.join("\n\n")}`;
+}
+
 async function buildSmartFallbackReply(
   message: string,
   errors: ProviderAttemptError[]
@@ -693,7 +887,7 @@ async function buildSmartFallbackReply(
       mode: "demo",
       provider: "Orbyntra Local Assistant",
       reply:
-        "Hello! I'm **Orbyntra**. Ask me **any question** (like `What is Java?`, `Explain photosynthesis`, or `25 * 48 + 100`), or try my studios:\n\n- **Charts:** `Create a bar chart of sales by month: Jan 120, Feb 150, Mar 185`\n- **Images:** `Generate an image of a futuristic city at night`\n- **Image Editing:** Upload an image and say `make the background transparent and add soft blue lighting`\n- **Videos:** `Generate a 5-second video of a cat walking on the moon`",
+        "Hello! I'm **Orbyntra**. Ask me **any question** (science, math, coding, live weather, or world facts), or use my studios:\n\n- **Charts:** `Create a bar chart of sales by month: Jan 120, Feb 150, Mar 185`\n- **Images:** `Generate an image of a futuristic city at night`\n- **Image Editing:** Upload an image and say `make the background transparent and add soft blue lighting`\n- **Videos:** `Generate a 5-second video of a cat walking on the moon`\n- **Documents:** `Create a PDF on AI`, `Generate a PowerPoint on climate change`, or upload a PDF/Word/PPTX to convert between them",
     };
   }
 
@@ -703,7 +897,7 @@ async function buildSmartFallbackReply(
       mode: "demo",
       provider: "Orbyntra Local Assistant",
       reply:
-        "I'm **Orbyntra**, an AI assistant and media studio. Here's what I can do:\n\n1. **Answer questions** — live AI via Gemini, Groq, OpenRouter, or OpenAI, plus free Wikipedia/Dictionary/Math lookup whenever no active LLM credits are available.\n2. **Generate interactive charts** (Bar, Line, Area, Pie, Scatter) from natural language or uploaded CSV/Excel files.\n3. **Generate images** from text prompts.\n4. **Edit images** with a live Before/After slider, transparent cutout, and lighting controls.\n5. **Generate short videos** with timeline scrubbing and playable `.webm` download.",
+        "I'm **Orbyntra**, an all-in-one AI assistant and studio. Here's what I can do:\n\n1. **Answer questions & Live World Info** — live AI via Gemini, Groq, OpenRouter, or OpenAI grounded with real-time weather, country facts, Wikipedia, Dictionary, and Math.\n2. **Generate interactive charts** (Bar, Line, Area, Pie, Scatter) from natural language or uploaded CSV/Excel files.\n3. **Generate images** from text prompts.\n4. **Edit images** with a live Before/After slider, transparent cutout, and lighting controls.\n5. **Generate short videos** with timeline scrubbing and playable `.webm` download.\n6. **Generate & convert documents** — create **PDF**, **PowerPoint (`.pptx`)**, and **Word (`.docx`)** files and convert between them.",
     };
   }
 
@@ -752,6 +946,19 @@ async function buildSmartFallbackReply(
   const isDefinition = /^(define|meaning of)\b/i.test(trimmed);
 
   if (topic.length >= 2) {
+    try {
+      const liveWeather = await tryFreeLiveWeather(trimmed);
+      if (liveWeather) {
+        return {
+          mode: "demo",
+          provider: "Open-Meteo Live Weather",
+          reply: liveWeather,
+        };
+      }
+    } catch {
+      // continue
+    }
+
     if (isDefinition) {
       try {
         const dict = await tryFreeDictionary(topic);
@@ -759,6 +966,19 @@ async function buildSmartFallbackReply(
       } catch {
         // continue
       }
+    }
+
+    try {
+      const country = await tryFreeRestCountries(topic);
+      if (country) {
+        return {
+          mode: "demo",
+          provider: "REST Countries World Data",
+          reply: country.summary,
+        };
+      }
+    } catch {
+      // continue
     }
 
     try {
@@ -798,6 +1018,8 @@ export async function POST(req: NextRequest) {
 
     const { message, history = [], attachments = [], stream = false } = parsed.data;
     const hasPdf = attachments.some((attachment) => attachment.type === "pdf");
+    const worldContext = attachments.length === 0 ? await fetchWorldInformationContext(message) : "";
+    const enrichedMessage = worldContext ? `${message}${worldContext}` : message;
 
     if (stream) {
       const encoder = new TextEncoder();
@@ -811,14 +1033,26 @@ export async function POST(req: NextRequest) {
           const streamAttempts: (() => Promise<ChatResult | null>)[] = [
             () => {
               let sentMeta = false;
-              const model = process.env.GEMINI_TEXT_MODEL?.trim() || "gemini-3.5-flash-lite";
-              return tryGeminiStream(message, history, streamErrors, attachments, (chunk) => {
-                if (!sentMeta) {
-                  sentMeta = true;
-                  sendEvent({ type: "meta", mode: "live", provider: `Google Gemini (${model})` });
+              return tryGeminiStream(
+                enrichedMessage,
+                history,
+                streamErrors,
+                attachments,
+                (chunk, activeModel) => {
+                  if (!sentMeta) {
+                    sentMeta = true;
+                    sendEvent({ type: "meta", mode: "live", provider: `Google Gemini (${activeModel})` });
+                  }
+                  sendEvent({ type: "delta", text: chunk });
+                },
+                (thoughtChunk, activeModel) => {
+                  if (!sentMeta) {
+                    sentMeta = true;
+                    sendEvent({ type: "meta", mode: "live", provider: `Google Gemini (${activeModel})` });
+                  }
+                  sendEvent({ type: "thinking", text: thoughtChunk });
                 }
-                sendEvent({ type: "delta", text: chunk });
-              });
+              );
             },
             ...(hasPdf
               ? []
@@ -833,7 +1067,7 @@ export async function POST(req: NextRequest) {
                         apiKey: process.env.GROQ_API_KEY,
                         model,
                         providerLabel: label,
-                        message,
+                        message: enrichedMessage,
                         history,
                         attachments,
                       },
@@ -860,7 +1094,7 @@ export async function POST(req: NextRequest) {
                         model,
                         providerLabel: label,
                         extraHeaders: { "X-Title": "Orbyntra" },
-                        message,
+                        message: enrichedMessage,
                         history,
                         attachments,
                       },
@@ -884,7 +1118,7 @@ export async function POST(req: NextRequest) {
                         apiKey: process.env.OPENAI_API_KEY,
                         model,
                         providerLabel: label,
-                        message,
+                        message: enrichedMessage,
                         history,
                         attachments,
                       },
@@ -911,6 +1145,7 @@ export async function POST(req: NextRequest) {
                   mode: result.mode,
                   provider: result.provider,
                   reply: normalized,
+                  thinking: result.thinking,
                 });
                 controller.close();
                 return;
@@ -964,7 +1199,7 @@ export async function POST(req: NextRequest) {
     // 1. Try whichever live LLM API key is configured server-side, in priority order
     const errors: ProviderAttemptError[] = [];
     const attempts: (() => Promise<ChatResult | null>)[] = [
-      () => tryGemini(message, history, errors, attachments),
+      () => tryGemini(enrichedMessage, history, errors, attachments),
       ...(hasPdf ? [] : [
       () =>
         tryOpenAiCompatible(
@@ -973,7 +1208,7 @@ export async function POST(req: NextRequest) {
             apiKey: process.env.GROQ_API_KEY,
             model: process.env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile",
             providerLabel: `Groq (${process.env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile"})`,
-            message,
+            message: enrichedMessage,
             history,
             attachments,
           },
@@ -988,7 +1223,7 @@ export async function POST(req: NextRequest) {
               process.env.OPENROUTER_MODEL?.trim() || "meta-llama/llama-3.3-70b-instruct:free",
             providerLabel: `OpenRouter (${process.env.OPENROUTER_MODEL?.trim() || "llama-3.3-70b-instruct:free"})`,
             extraHeaders: { "X-Title": "Orbyntra" },
-            message,
+            message: enrichedMessage,
             history,
             attachments,
           },
@@ -1001,7 +1236,7 @@ export async function POST(req: NextRequest) {
             apiKey: process.env.OPENAI_API_KEY,
             model: process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini",
             providerLabel: `OpenAI (${process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini"})`,
-            message,
+            message: enrichedMessage,
             history,
             attachments,
           },
