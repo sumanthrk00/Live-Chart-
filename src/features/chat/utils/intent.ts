@@ -1,12 +1,28 @@
 import type { Attachment, DocumentFormat, GenerationKind, VideoScenePreset } from "@/shared/types/chartbot";
 
 function isExplicitImageRequest(text: string): boolean {
-  const asksToCreate = /\b(generate|create|make|draw|paint|render|design|show|provide|give)\b/.test(text);
-  const namesVisual = /\b(image|picture|photo|photograph|illustration|artwork|drawing|portrait|visual|logo|poster|wallpaper)\b/.test(text);
+  const isNonImageTask =
+    /\b(pdf|ppt|pptx|powerpoint|slides?|word|docx|chart|graph|plot|histogram|video|clip|animation|code|program|script|function|class|algorithm|essay|story|poem|email|sql|json|explain|what is|how does|why|who|when|where)\b/.test(
+      text
+    );
+  const asksToCreate = /\b(generate|create|make|draw|paint|render|design|show|provide|give|illustrate|sketch|visualize)\b/.test(text);
+  const namesVisual = /\b(image|picture|photo|photograph|illustration|artwork|drawing|portrait|visual|logo|poster|wallpaper|scene|painting|sketch|3d render|3d illustration|3d|cartoon|landscape|city|cityscape|futuristic|concept art|abstract art|abstract|car|robot|building|architecture|lion|animal|mountain|forest|ocean|space|galaxy|product|food|character)\b/.test(text);
   const asksForLabeledDiagram = /\b(diagram|anatomy|illustration)\b/.test(text) &&
     /\b(label|labeled|labelled|labels|lable|lables|annotate|annotated|mark|identify|part|parts)\b/.test(text);
-  const shorthandImage = namesVisual && /\b(of|showing|about)\b/.test(text);
-  return asksForLabeledDiagram || (asksToCreate && namesVisual) || shorthandImage;
+  const randomImageRequest = /\b(random|surprise)\b/.test(text) && /\b(image|picture|photo|art|artwork|illustration|landscape|wallpaper|scene)\b/.test(text);
+  const visualizeRequest = /\bvisualize\b/.test(text) && !/\b(data|csv|excel|table|chart|graph|plot)\b/.test(text);
+  const shorthandImage = namesVisual && /\b(of|showing|about|with)\b/.test(text) && !isNonImageTask;
+  const descriptiveScene =
+    /\b(cartoon style|photorealistic|watercolor|oil painting|digital art|cinematic lighting|morning light|golden hour|16:9|4:3|3:4|9:16|1:1|gold on black|leaning on|3d illustration|product concept|abstract art)\b/.test(text) &&
+    !isNonImageTask;
+  return (
+    asksForLabeledDiagram ||
+    randomImageRequest ||
+    visualizeRequest ||
+    (asksToCreate && namesVisual && !isNonImageTask) ||
+    shorthandImage ||
+    descriptiveScene
+  );
 }
 
 export function detectIntent(
@@ -87,10 +103,10 @@ export function detectIntent(
 
   // Explicit chart / plot creation request
   const explicitChart =
-    /\b(create|make|generate|draw|show|plot|build|visualize)\s+(a|an|me)?\s*(bar|line|pie|donut|doughnut|area|scatter)?\s*(chart|graph|plot|histogram)\b/.test(
+    /\b(create|make|generate|draw|show|plot|build|visualize)\s+(a|an|me)?\s*(?:[a-z]+\s+){0,3}(bar|line|pie|donut|doughnut|area|scatter)?\s*(chart|graph|plot|histogram)\b/.test(
       text
     ) ||
-    /\b(bar|line|pie|donut|area|scatter)\s+(chart|graph|plot)\b/.test(text) ||
+    /\b(bar|line|pie|donut|doughnut|area|scatter)\s+(chart|graph|plot)\b/.test(text) ||
     /([a-zA-Z]{2,}\s*[:=]?\s*-?\d+(?:\.\d+)?\s*[,;]\s*){2,}/.test(prompt);
   if (explicitChart) {
     return "chart";
@@ -151,4 +167,14 @@ export function detectDocumentFormat(
   if (attached === "docx") return "pdf";
   if (attached === "pptx") return "pdf";
   return "pdf";
+}
+
+export function parseAspectRatio(prompt: string): "16:9" | "1:1" | "4:3" | "3:4" | "9:16" {
+  const text = prompt.toLowerCase();
+  if (/\b16\s*:\s*9\b|\bwidescreen\b|\blandscape\b/.test(text)) return "16:9";
+  if (/\b9\s*:\s*16\b|\bvertical\b|\bstory\b/.test(text)) return "9:16";
+  if (/\b3\s*:\s*4\b|\bportrait\b/.test(text)) return "3:4";
+  if (/\b4\s*:\s*3\b/.test(text)) return "4:3";
+  if (/\b1\s*:\s*1\b|\bsquare\b/.test(text)) return "1:1";
+  return "16:9";
 }

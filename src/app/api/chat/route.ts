@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { getGeminiCandidateModels } from "@/lib/ai/provider-manager";
+
+export const maxDuration = 60;
 
 const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
@@ -63,19 +66,7 @@ interface ProviderAttemptError {
   detail: string;
 }
 
-function getGeminiCandidateModels(): string[] {
-  const configured = process.env.GEMINI_TEXT_MODEL?.trim();
-  return Array.from(
-    new Set(
-      [
-        configured,
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-2.0-flash",
-      ].filter((m): m is string => Boolean(m))
-    )
-  );
-}
+// Gemini candidate models are provided by provider-manager.ts
 
 function splitGeminiParts(
   parts: Array<{ text?: string; thought?: boolean }> | undefined

@@ -60,6 +60,7 @@ const CHART_TYPES: { id: ChartType; label: string; icon: React.ComponentType<{ c
   { id: "line", label: "Line", icon: LineIcon },
   { id: "area", label: "Area", icon: AreaIcon },
   { id: "pie", label: "Pie", icon: PieIcon },
+  { id: "doughnut", label: "Doughnut", icon: PieIcon },
   { id: "scatter", label: "Scatter", icon: ScatterIcon },
 ];
 
@@ -448,19 +449,19 @@ export function ChartStudio({ artifact, onUpdate, onExportAsDocument, onNotify }
                 />
               ))}
             </AreaChart>
-          ) : artifact.chartType === "pie" ? (
+          ) : artifact.chartType === "pie" || artifact.chartType === "doughnut" ? (
             <PieChart>
               <Tooltip contentStyle={tooltipStyle} />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
+              {showLegend && <Legend wrapperStyle={{ fontSize: 12 }} />}
               <Pie
                 data={artifact.data}
                 dataKey={primarySeries?.key || "value"}
                 nameKey={artifact.xKey}
                 cx="50%"
                 cy="50%"
-                innerRadius="42%"
-                outerRadius="76%"
-                paddingAngle={2}
+                innerRadius={artifact.chartType === "doughnut" ? "54%" : "0%"}
+                outerRadius="78%"
+                paddingAngle={artifact.chartType === "doughnut" ? 3 : 1}
                 label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
               >
                 {artifact.data.map((_, idx) => (

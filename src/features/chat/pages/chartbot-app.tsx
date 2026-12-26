@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
 import {
   BarChart3,
@@ -12,6 +13,7 @@ import {
   PanelLeftOpen,
   CheckCircle2,
   AlertCircle,
+  Activity,
 } from "lucide-react";
 import type {
   Attachment,
@@ -20,9 +22,10 @@ import type {
   ChatSession,
   GenerationKind,
   HistoryItem,
+  ImageArtifact,
   ImageEditArtifact,
 } from "@/shared/types/chartbot";
-import { detectDocumentFormat, detectIntent } from "@/features/chat/utils/intent";
+import { detectDocumentFormat, detectIntent, parseAspectRatio } from "@/features/chat/utils/intent";
 import { createSampleEditableImageSvg } from "@/features/image/utils/image-demo";
 import { applyCanvasImageEdits, DEFAULT_EDIT_PARAMS, parseEditInstruction } from "@/features/image-edit/utils/image-edit-engine";
 import { DEFAULT_VIDEO_EDIT_PARAMS, parseVideoEditInstruction } from "@/features/video/utils/video-renderer";
@@ -38,10 +41,27 @@ import { cn, uid } from "@/lib/utils";
 import { ChatSidebar } from "@/features/chat/components/chat-sidebar";
 import { HistorySidebar } from "@/features/library/components/history-sidebar";
 import { ChatPanel } from "@/features/chat/components/chat-panel";
-import { PreviewPanel } from "@/shared/components/preview-panel";
 import { AboutDialog } from "@/shared/components/about-dialog";
-import { CommandPalette } from "@/shared/components/command-palette";
-import { ImageLightbox } from "@/features/image/components/image-lightbox";
+
+const PreviewPanel = dynamic(
+  () => import("@/shared/components/preview-panel").then((m) => m.PreviewPanel),
+  { ssr: false }
+);
+const ProviderStatusDialog = dynamic(
+  () =>
+    import("@/shared/components/provider-status-dialog").then(
+      (m) => m.ProviderStatusDialog
+    ),
+  { ssr: false }
+);
+const CommandPalette = dynamic(
+  () => import("@/shared/components/command-palette").then((m) => m.CommandPalette),
+  { ssr: false }
+);
+const ImageLightbox = dynamic(
+  () => import("@/features/image/components/image-lightbox").then((m) => m.ImageLightbox),
+  { ssr: false }
+);
 
 interface Toast {
   id: string;
@@ -69,6 +89,7 @@ export function ChartBotApp() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
+  const [providerStatusOpen, setProviderStatusOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -233,7 +254,7 @@ export function ChartBotApp() {
             : intent === "chart"
               ? "Building interactive chart…"
               : intent === "image"
-                ? "Generating AI image…"
+                ? "Creating your image…"
                 : intent === "edit"
                   ? "Applying image edits…"
                   : intent === "document"
@@ -440,7 +461,7 @@ export function ChartBotApp() {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             signal: controller.signal,
-            body: JSON.stringify({ prompt, aspectRatio: "16:9" }),
+            body: JSON.stringify({ prompt, aspectRatio: parseAspectRatio(prompt) }),
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || "Image generation failed.");
@@ -804,6 +825,22 @@ export function ChartBotApp() {
     [runGeneration]
   );
 
+  const handleRegenerateImage = useCallback(
+    (img: ImageArtifact) => {
+      if (loadingKind) return;
+      runGeneration(img.prompt, [], "image");
+    },
+    [loadingKind, runGeneration]
+  );
+
+  const handleVariationImage = useCallback(
+    (img: ImageArtifact) => {
+      if (loadingKind) return;
+      runGeneration(`${img.prompt} (creative variation)`, [], "image");
+    },
+    [loadingKind, runGeneration]
+  );
+
   const handleNewChat = () => {
     setMessages([]);
     setActiveArtifact(null);
@@ -977,6 +1014,15 @@ export function ChartBotApp() {
 
           <div className="flex items-center gap-1.5">
             <button
+              onClick={() => setProviderStatusOpen(true)}
+              title="Check AI provider connectivity & setup"
+              className="flex items-center gap-1.5 rounded-full border border-border bg-card/80 hover:border-primary/50 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <Activity className="w-3.5 h-3.5 text-emerald-500" />
+              <span className="hidden sm:inline">AI Status</span>
+            </button>
+
+            <button
               onClick={() => setCommandOpen(true)}
               title="Open Command Palette (Ctrl+K)"
               className="hidden sm:flex items-center gap-1.5 rounded-full border border-border bg-card/80 hover:border-primary/50 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
@@ -1027,6 +1073,8 @@ export function ChartBotApp() {
                   setStudioOpen(true);
                 }
               }}
+              onRegenerateImage={handleRegenerateImage}
+              onVariationImage={handleVariationImage}
               onQuickExample={handleQuickExample}
               onQuickOpenAttachment={handleQuickOpenAttachment}
               onAskAttachment={handleAskAttachment}
@@ -1042,6 +1090,8 @@ export function ChartBotApp() {
                 onUpdateArtifact={handleUpdateArtifact}
                 onSendToEditor={handleSendToEditor}
                 onAnimateAsVideo={handleAnimateAsVideo}
+                onRegenerateImage={handleRegenerateImage}
+                onVariationImage={handleVariationImage}
                 onExportChartAsDocument={() => {
                   if (activeArtifact?.kind !== "chart") return;
                   const rowsSummary = activeArtifact.data
@@ -1075,6 +1125,11 @@ export function ChartBotApp() {
       </main>
 
       <AboutDialog open={aboutDialogOpen} onClose={() => setAboutDialogOpen(false)} />
+
+      <ProviderStatusDialog
+        open={providerStatusOpen}
+        onClose={() => setProviderStatusOpen(false)}
+      />
 
       <ImageLightbox
         artifact={

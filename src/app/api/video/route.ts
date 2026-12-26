@@ -5,6 +5,8 @@ import { saveMediaFile } from "@/lib/server-storage";
 import { uid } from "@/lib/utils";
 import type { VideoArtifact } from "@/shared/types/chartbot";
 
+export const maxDuration = 60;
+
 const requestSchema = z.object({
   prompt: z.string().min(1),
   sourceImageUrl: z.string().optional(),

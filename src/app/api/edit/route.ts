@@ -4,6 +4,8 @@ import { parseEditInstruction } from "@/features/image-edit/utils/image-edit-eng
 import { readMediaFile, saveMediaFile } from "@/lib/server-storage";
 import { uid } from "@/lib/utils";
 
+export const maxDuration = 60;
+
 const requestSchema = z.object({
   instruction: z.string().min(1),
   imageDataUrl: z.string().optional(),
@@ -30,6 +32,7 @@ async function tryGeminiEdit(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(15000),
       body: JSON.stringify({
         contents: [
           {

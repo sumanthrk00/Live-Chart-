@@ -1,43 +1,37 @@
 "use client";
 
 import React, { useState } from "react";
-import { Download, Film, Wand2, Maximize2, Minimize2, Info, Presentation } from "lucide-react";
+import { Download, Film, Wand2, Maximize2, Minimize2, Info, Presentation, RefreshCw, Sparkles } from "lucide-react";
 import type { ImageArtifact } from "@/shared/types/chartbot";
 import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
-import { downloadDataUrl, slugifyFilename } from "@/lib/utils";
+import { downloadImageAsPng, slugifyFilename } from "@/lib/utils";
 
 interface ImageStudioProps {
   artifact: ImageArtifact;
   onSendToEditor: (imageUrl: string, title: string) => void;
   onAnimateAsVideo: (imageUrl: string, title: string) => void;
+  onRegenerate?: (artifact: ImageArtifact) => void;
+  onVariation?: (artifact: ImageArtifact) => void;
   onExportAsDocument?: (title: string, prompt: string) => void;
   onNotify: (msg: string, tone?: "success" | "error") => void;
 }
 
-async function rasterizeToPng(url: string, width: number, height: number): Promise<string> {
-  if (!url.startsWith("data:image/svg+xml")) return url;
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return reject(new Error("Canvas unavailable"));
-      ctx.drawImage(img, 0, 0, width, height);
-      resolve(canvas.toDataURL("image/png"));
-    };
-    img.onerror = () => reject(new Error("Could not rasterize artwork"));
-    img.src = url;
-  });
+async function handleDownloadHelper(
+  url: string,
+  title: string,
+  width: number,
+  height: number
+) {
+  await downloadImageAsPng(url, `${slugifyFilename(title)}.png`, width, height);
 }
 
 export function ImageStudio({
   artifact,
   onSendToEditor,
   onAnimateAsVideo,
+  onRegenerate,
+  onVariation,
   onExportAsDocument,
   onNotify,
 }: ImageStudioProps) {
@@ -49,8 +43,7 @@ export function ImageStudio({
   const handleDownload = async () => {
     setDownloading(true);
     try {
-      const pngUrl = await rasterizeToPng(artifact.imageUrl, artifact.width, artifact.height);
-      downloadDataUrl(pngUrl, `${slugifyFilename(artifact.title)}.png`);
+      await handleDownloadHelper(artifact.imageUrl, artifact.title, artifact.width, artifact.height);
       onNotify("Image downloaded as PNG.", "success");
     } catch (e) {
       onNotify(e instanceof Error ? e.message : "Download failed.", "error");
@@ -77,6 +70,28 @@ export function ImageStudio({
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
+          {onRegenerate && (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => onRegenerate(artifact)}
+              title="Regenerate this image"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Regenerate
+            </Button>
+          )}
+          {onVariation && (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => onVariation(artifact)}
+              title="Generate a fresh variation"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-primary" />
+              Variation
+            </Button>
+          )}
           <Button
             variant="outline"
             size="xs"

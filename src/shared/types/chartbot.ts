@@ -2,7 +2,7 @@ export type GenerationKind = "chat" | "chart" | "image" | "edit" | "video" | "do
 
 export type StudioKind = "chart" | "image" | "edit" | "video" | "document";
 
-export type ChartType = "bar" | "line" | "area" | "pie" | "scatter";
+export type ChartType = "bar" | "line" | "area" | "pie" | "doughnut" | "scatter";
 
 export interface ChartSeries {
   key: string;
@@ -35,10 +35,12 @@ export interface ImageArtifact {
   title: string;
   prompt: string;
   imageUrl: string;
-  aspectRatio: "16:9" | "1:1" | "4:3" | "9:16";
+  aspectRatio: "16:9" | "1:1" | "4:3" | "3:4" | "9:16";
   width: number;
   height: number;
   styleTag?: string;
+  category?: string;
+  seed?: number;
   mode: "live" | "demo";
   provider: string;
   note?: string;
@@ -231,6 +233,25 @@ export interface ChatSession {
   updatedAt: string;
 }
 
+export type ProviderConnectionState =
+  | "connected"
+  | "disconnected"
+  | "configuration_required"
+  | "request_failed";
+
+export interface ProviderTestResult {
+  id: string;
+  name: string;
+  capabilities: string[];
+  configured: boolean;
+  status: ProviderConnectionState;
+  model: string;
+  message: string;
+  setupInstructions?: string;
+  latencyMs?: number;
+  testedAt: string;
+}
+
 export interface ProviderStatus {
   geminiConfigured: boolean;
   geminiTextModel: string;
@@ -245,12 +266,14 @@ export interface ProviderStatus {
   hfImageModel: string;
   falConfigured: boolean;
   replicateConfigured: boolean;
+  tested?: boolean;
+  providers?: ProviderTestResult[];
   capabilities: {
-    chat: { mode: "live" | "demo"; provider: string };
-    chart: { mode: "live" | "demo"; provider: string };
-    image: { mode: "live" | "demo"; provider: string };
-    edit: { mode: "live" | "demo"; provider: string };
-    video: { mode: "live" | "demo"; provider: string };
-    document?: { mode: "live" | "demo"; provider: string };
+    chat: { mode: "live" | "demo"; provider: string; status?: ProviderConnectionState };
+    chart: { mode: "live" | "demo"; provider: string; status?: ProviderConnectionState };
+    image: { mode: "live" | "demo"; provider: string; status?: ProviderConnectionState };
+    edit: { mode: "live" | "demo"; provider: string; status?: ProviderConnectionState };
+    video: { mode: "live" | "demo"; provider: string; status?: ProviderConnectionState };
+    document?: { mode: "live" | "demo"; provider: string; status?: ProviderConnectionState };
   };
 }

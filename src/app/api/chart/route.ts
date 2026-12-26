@@ -4,6 +4,8 @@ import { buildLocalChartArtifact, CHART_PALETTE, computeInsights } from "@/featu
 import { uid } from "@/lib/utils";
 import type { ChartArtifact, ChartDatum, ChartSeries, ChartType } from "@/shared/types/chartbot";
 
+export const maxDuration = 60;
+
 const requestSchema = z.object({
   prompt: z.string().min(1),
   rows: z.array(z.record(z.union([z.string(), z.number()]))).optional(),
@@ -28,7 +30,7 @@ Return STRICT JSON only (no markdown fences) matching this shape:
 {
   "title": "Concise chart title",
   "subtitle": "Short subtitle",
-  "chartType": "bar" | "line" | "area" | "pie" | "scatter",
+  "chartType": "bar" | "line" | "area" | "pie" | "doughnut" | "scatter",
   "xKey": "key name for X axis or category",
   "yKey": "optional key name for scatter Y axis",
   "series": [{ "key": "numericColumn", "label": "Friendly Label", "color": "#6366f1" }],
@@ -69,7 +71,7 @@ Rules:
     return null;
   }
 
-  const allowedTypes: ChartType[] = ["bar", "line", "area", "pie", "scatter"];
+  const allowedTypes: ChartType[] = ["bar", "line", "area", "pie", "doughnut", "scatter"];
   const chartType: ChartType = allowedTypes.includes(parsed.chartType) ? parsed.chartType : "bar";
   const series: ChartSeries[] = parsed.series.map((s: ChartSeries, idx: number) => ({
     key: String(s.key),

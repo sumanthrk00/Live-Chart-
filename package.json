@@ -4,11 +4,12 @@
   "private": true,
   "description": "Orbyntra — AI chart, image, photo-editing, and video studio",
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev --turbopack",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --import ./tests/tsconfig-alias-loader.mjs --test tests/orbyntra.test.ts"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",

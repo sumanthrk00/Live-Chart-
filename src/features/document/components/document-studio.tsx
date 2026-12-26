@@ -10,7 +10,7 @@ import {
   Upload,
 } from "lucide-react";
 import type { DocumentArtifact, DocumentFormat } from "@/shared/types/chartbot";
-import { cn } from "@/lib/utils";
+import { cn, downloadFileUrl } from "@/lib/utils";
 
 interface DocumentStudioProps {
   artifact: DocumentArtifact;
@@ -144,14 +144,18 @@ export function DocumentStudio({
             )}
           </div>
 
-          <a
-            href={artifact.fileUrl}
-            download={artifact.fileName}
+          <button
+            type="button"
+            onClick={() => {
+              void downloadFileUrl(artifact.fileUrl, artifact.fileName).catch(() =>
+                onNotify("Could not download file.", "error")
+              );
+            }}
             className="inline-flex items-center gap-1.5 rounded-xl brand-gradient text-white px-3.5 py-2 text-xs font-semibold shadow-sm hover:opacity-95 transition-opacity shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
             Download {artifact.format.toUpperCase()}
-          </a>
+          </button>
         </div>
 
         {/* One-Click Format Conversion */}

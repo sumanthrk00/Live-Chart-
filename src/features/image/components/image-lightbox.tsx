@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import type { CropAspect, ImageArtifact, ImageEditArtifact, ImageEditParams } from "@/shared/types/chartbot";
 import { applyCanvasImageEdits, DEFAULT_EDIT_PARAMS } from "@/features/image-edit/utils/image-edit-engine";
-import { cn, downloadDataUrl, slugifyFilename } from "@/lib/utils";
+import { cn, downloadImageAsPng, slugifyFilename } from "@/lib/utils";
 
 interface ImageLightboxProps {
   artifact: ImageArtifact | ImageEditArtifact | null;
@@ -81,26 +81,7 @@ export function ImageLightbox({
 
   const handleDownload = async () => {
     try {
-      if (currentUrl.startsWith("data:image/svg+xml")) {
-        const img = new Image();
-        img.crossOrigin = "anonymous";
-        await new Promise<void>((resolve, reject) => {
-          img.onload = () => resolve();
-          img.onerror = () => reject(new Error("Could not rasterize image"));
-          img.src = currentUrl;
-        });
-        const canvas = document.createElement("canvas");
-        canvas.width = img.naturalWidth || 1024;
-        canvas.height = img.naturalHeight || 768;
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          downloadDataUrl(canvas.toDataURL("image/png"), `${slugifyFilename(artifact.title)}.png`);
-          onNotify("Image downloaded as PNG.", "success");
-          return;
-        }
-      }
-      downloadDataUrl(currentUrl, `${slugifyFilename(artifact.title)}.png`);
+      await downloadImageAsPng(currentUrl, `${slugifyFilename(artifact.title)}.png`);
       onNotify("Image downloaded as PNG.", "success");
     } catch {
       onNotify("Download failed.", "error");

@@ -2,7 +2,7 @@
 
 import React from "react";
 import { BarChart3, Image as ImageIcon, Wand2, Film, Sparkles, Loader2, X } from "lucide-react";
-import type { ChartBotArtifact, GenerationKind } from "@/shared/types/chartbot";
+import type { ChartBotArtifact, GenerationKind, ImageArtifact } from "@/shared/types/chartbot";
 import { ChartStudio } from "@/features/chart/components/chart-studio";
 import { ImageStudio } from "@/features/image/components/image-studio";
 import { ImageEditStudio } from "@/features/image-edit/components/image-edit-studio";
@@ -15,6 +15,8 @@ interface PreviewPanelProps {
   onUpdateArtifact: (updated: ChartBotArtifact) => void;
   onSendToEditor: (imageUrl: string, title: string) => void;
   onAnimateAsVideo: (imageUrl: string, title: string) => void;
+  onRegenerateImage?: (artifact: ImageArtifact) => void;
+  onVariationImage?: (artifact: ImageArtifact) => void;
   onExportChartAsDocument?: () => void;
   onExportImageAsDocument?: (title: string, prompt: string) => void;
   onQuickAction: (action: "chart" | "image" | "edit" | "video" | "document") => void;
@@ -36,6 +38,8 @@ export function PreviewPanel({
   onUpdateArtifact,
   onSendToEditor,
   onAnimateAsVideo,
+  onRegenerateImage,
+  onVariationImage,
   onExportChartAsDocument,
   onExportImageAsDocument,
   onQuickAction,
@@ -165,6 +169,8 @@ export function PreviewPanel({
           artifact={artifact}
           onSendToEditor={onSendToEditor}
           onAnimateAsVideo={onAnimateAsVideo}
+          onRegenerate={onRegenerateImage}
+          onVariation={onVariationImage}
           onExportAsDocument={onExportImageAsDocument}
           onNotify={onNotify}
         />

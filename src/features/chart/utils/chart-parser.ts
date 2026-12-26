@@ -14,7 +14,10 @@ export const CHART_PALETTE = [
 
 export function detectChartType(prompt: string): ChartType {
   const text = prompt.toLowerCase();
-  if (/\b(pie|donut|doughnut|share|percentage|breakdown|proportion)\b/.test(text)) {
+  if (/\b(donut|doughnut)\b/.test(text)) {
+    return "doughnut";
+  }
+  if (/\b(pie|share|percentage|breakdown|proportion)\b/.test(text)) {
     return "pie";
   }
   if (/\b(scatter|correlation|xy|x-y|vs\b|versus|points?)\b/.test(text)) {
@@ -51,6 +54,7 @@ function inferTitle(prompt: string, chartType: ChartType): string {
       line: "Trend Line Chart",
       area: "Area Performance Chart",
       pie: "Category Breakdown",
+      doughnut: "Category Doughnut Breakdown",
       scatter: "Correlation Scatter Plot",
     };
     return labelMap[chartType];

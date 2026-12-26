@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
 import {
@@ -32,12 +33,16 @@ import {
   Download,
   ChevronDown,
 } from "lucide-react";
-import type { Attachment, ChartBotArtifact, ChartDatum, ChatMessage, GenerationKind } from "@/shared/types/chartbot";
-import { cn, formatBytes, uid } from "@/lib/utils";
+import type { Attachment, ChartBotArtifact, ChartDatum, ChatMessage, GenerationKind, ImageArtifact } from "@/shared/types/chartbot";
+import { cn, copyTextToClipboard, downloadFileUrl, downloadImageAsPng, formatBytes, slugifyFilename, uid } from "@/lib/utils";
 import { StarMark } from "@/shared/components/about-dialog";
 import { KindIcon } from "@/features/library/components/history-sidebar";
-import { DiagramBlock } from "@/features/chat/components/diagram-block";
 import { CreatingImageLoader } from "@/features/image/components/creating-image-loader";
+
+const DiagramBlock = dynamic(
+  () => import("@/features/chat/components/diagram-block").then((m) => m.DiagramBlock),
+  { ssr: false }
+);
 
 interface ChatPanelProps {
   messages: ChatMessage[];
@@ -52,6 +57,8 @@ interface ChatPanelProps {
   onRegenerate?: (assistantMsgId: string) => void;
   onExportChat?: () => void;
   onSelectArtifact: (artifact: ChartBotArtifact) => void;
+  onRegenerateImage?: (artifact: ImageArtifact) => void;
+  onVariationImage?: (artifact: ImageArtifact) => void;
   onQuickExample: (kind: "chart" | "image" | "edit" | "video" | "document") => void;
   onQuickOpenAttachment: (att: Attachment) => void;
   onAskAttachment: (att: Attachment) => void;
@@ -137,12 +144,10 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
+    const ok = await copyTextToClipboard(code);
+    if (ok) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // ignore
     }
   };
 
@@ -322,18 +327,7 @@ function FormattedMessage({ content }: { content: string }) {
 }
 
 function ThinkingStatus({ label, thinking }: { label: string; thinking?: string }) {
-  const [elapsedMs, setElapsedMs] = useState(0);
   const [expanded, setExpanded] = useState(true);
-
-  useEffect(() => {
-    const start = Date.now();
-    const timer = window.setInterval(() => {
-      setElapsedMs(Date.now() - start);
-    }, 100);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  const seconds = (elapsedMs / 1000).toFixed(1);
 
   return (
     <div role="status" aria-live="polite" className="thinking-status max-w-full min-w-[240px]">
@@ -353,9 +347,6 @@ function ThinkingStatus({ label, thinking }: { label: string; thinking?: string 
             <i className="thinking-dot [animation-delay:320ms]" />
           </span>
         </div>
-        <span className="text-[11px] font-mono tabular-nums text-muted-foreground/80 shrink-0">
-          {seconds}s
-        </span>
       </div>
       <div className="thinking-progress mt-2.5" aria-hidden="true">
         <span />
@@ -420,6 +411,8 @@ export function ChatPanel({
   onRegenerate,
   onExportChat,
   onSelectArtifact,
+  onRegenerateImage,
+  onVariationImage,
   onQuickExample,
   onQuickOpenAttachment,
   onAskAttachment,
@@ -525,13 +518,13 @@ export function ChatPanel({
     }
   }, [voiceAutoSpeak, isLoading, messages]);
 
-  const copyPrompt = async (id: string, prompt: string) => {
-    try {
-      await navigator.clipboard.writeText(prompt);
+  const copyPrompt = async (id: string, text: string) => {
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
       setCopiedPromptId(id);
-      window.setTimeout(() => setCopiedPromptId((current) => current === id ? null : current), 1600);
-    } catch {
-      onNotify("Could not copy this prompt. Check clipboard permissions.", "error");
+      window.setTimeout(() => setCopiedPromptId((current) => (current === id ? null : current)), 1600);
+    } else {
+      onNotify("Could not copy text. Check clipboard permissions.", "error");
     }
   };
 
@@ -1208,8 +1201,8 @@ export function ChatPanel({
                   ) : (
                     <div className="flex-1 min-w-0 pt-0.5">
                       {msg.status === "loading" ? (
-                        /generating ai image/i.test(msg.content) ? (
-                          <CreatingImageLoader label="Creating image" />
+                        /generating ai image|creating your image/i.test(msg.content) ? (
+                          <CreatingImageLoader label="Creating your image..." />
                         ) : (
                           <ThinkingStatus
                             label={msg.content.replace(/[.…]+$/, "")}
@@ -1217,9 +1210,21 @@ export function ChatPanel({
                           />
                         )
                       ) : msg.status === "error" ? (
-                        <div className="flex items-start gap-2 text-sm text-destructive">
-                          <AlertCircle className="w-4 h-4 shrink-0 mt-1" />
-                          <span>{msg.error || msg.content}</span>
+                        <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-sm text-destructive space-y-2">
+                          <div className="flex items-start gap-2">
+                            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                            <span>{msg.error || msg.content}</span>
+                          </div>
+                          {onRegenerate && !isLoading && (
+                            <button
+                              type="button"
+                              onClick={() => onRegenerate(msg.id)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-destructive/30 bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                            >
+                              <RefreshCw className="w-3 h-3" />
+                              Retry
+                            </button>
+                          )}
                         </div>
                       ) : (
                         <div className="space-y-3">
@@ -1229,16 +1234,63 @@ export function ChatPanel({
                           {msg.artifact && (
                             <div className="space-y-2 pt-1">
                               {msg.artifact.kind === "image" && (
-                                <button
-                                  onClick={() => msg.artifact && onSelectArtifact(msg.artifact)}
-                                  className="block w-full max-w-[440px] rounded-2xl overflow-hidden border border-border hover:border-primary/60 transition-all shadow-md"
-                                >
-                                  <img
-                                    src={msg.artifact.imageUrl}
-                                    alt={msg.artifact.title}
-                                    className="w-full h-auto max-h-[340px] object-contain bg-muted/20"
-                                  />
-                                </button>
+                                <div className="space-y-2">
+                                  <button
+                                    onClick={() => msg.artifact && onSelectArtifact(msg.artifact)}
+                                    className="block w-full max-w-[440px] rounded-2xl overflow-hidden border border-border hover:border-primary/60 transition-all shadow-md"
+                                  >
+                                    <img
+                                      src={msg.artifact.imageUrl}
+                                      alt={msg.artifact.title}
+                                      className="w-full h-auto max-h-[340px] object-contain bg-muted/20"
+                                    />
+                                  </button>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (!msg.artifact || msg.artifact.kind !== "image") return;
+                                        const art = msg.artifact;
+                                        void downloadImageAsPng(
+                                          art.imageUrl,
+                                          `${slugifyFilename(art.title)}.png`,
+                                          art.width,
+                                          art.height
+                                        )
+                                          .then(() => onNotify("Image downloaded as PNG.", "success"))
+                                          .catch(() => onNotify("Download failed.", "error"));
+                                      }}
+                                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card hover:bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors"
+                                    >
+                                      <Download className="w-3.5 h-3.5 text-primary" />
+                                      Download Image
+                                    </button>
+                                    {onRegenerateImage && !isLoading && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (msg.artifact?.kind === "image") onRegenerateImage(msg.artifact);
+                                        }}
+                                        className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card hover:bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors"
+                                      >
+                                        <RefreshCw className="w-3.5 h-3.5" />
+                                        Generate Another
+                                      </button>
+                                    )}
+                                    {onVariationImage && !isLoading && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (msg.artifact?.kind === "image") onVariationImage(msg.artifact);
+                                        }}
+                                        className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card hover:bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors"
+                                      >
+                                        <Sparkles className="w-3.5 h-3.5 text-primary" />
+                                        Variation
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
                               )}
                               {msg.artifact.kind === "edit" && (
                                 <button
@@ -1278,14 +1330,19 @@ export function ChatPanel({
                               )}
                               {msg.artifact.kind === "document" && (
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <a
-                                    href={msg.artifact.fileUrl}
-                                    download={msg.artifact.fileName}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (!msg.artifact || msg.artifact.kind !== "document") return;
+                                      void downloadFileUrl(msg.artifact.fileUrl, msg.artifact.fileName).catch(() =>
+                                        onNotify("Could not download document.", "error")
+                                      );
+                                    }}
                                     className="inline-flex items-center gap-1.5 rounded-xl brand-gradient text-white px-3.5 py-2 text-xs font-semibold shadow-sm hover:opacity-95 transition-opacity"
                                   >
                                     <Download className="w-3.5 h-3.5" />
                                     Download {msg.artifact.format.toUpperCase()} ({msg.artifact.fileName})
-                                  </a>
+                                  </button>
                                 </div>
                               )}
                               <button
@@ -1365,12 +1422,6 @@ export function ChatPanel({
                                 )}
                               </button>
                             </div>
-                            {msg.replyProvider && !msg.artifact && (
-                              <p className="text-[11px] text-muted-foreground/75 flex items-center gap-1.5">
-                                <Sparkles className="w-3 h-3 text-primary/70" />
-                                {msg.replyProvider}
-                              </p>
-                            )}
                           </div>
                         </div>
                       )}
