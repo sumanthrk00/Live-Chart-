@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { detectVideoScene, parseDurationSeconds } from "@/features/chat/utils/intent";
-import { saveMediaFile } from "@/lib/server-storage";
 import { uid } from "@/lib/utils";
 import type { VideoArtifact } from "@/shared/types/chartbot";
 
@@ -69,24 +68,10 @@ async function tryReplicateVideo(
   return { videoUrl, provider: `Replicate (${model})` };
 }
 
-async function tryGenerateKeyframe(prompt: string): Promise<string | null> {
-  try {
-    const seed = Math.floor(Math.random() * 1_000_000);
-    const enhanced = `${prompt}, cinematic wide shot, atmospheric lighting, high detail, film still`;
-    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(enhanced)}?width=960&height=540&nologo=true&seed=${seed}`;
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(14000),
-      headers: { "User-Agent": "Orbyntra/3.0" },
-    });
-    if (!res.ok) return null;
-    const contentType = res.headers.get("content-type") || "";
-    if (!contentType.startsWith("image/")) return null;
-    const buf = await res.arrayBuffer();
-    if (buf.byteLength < 2500) return null;
-    return await saveMediaFile(`${uid("vidframe")}.jpg`, Buffer.from(buf));
-  } catch {
-    return null;
-  }
+async function tryGenerateKeyframe(_prompt: string): Promise<string | null> {
+  // No watermarked anonymous keyframe provider; use uploaded image or built-in animated scene
+  void _prompt;
+  return null;
 }
 
 function makeVideoPrompt(prompt: string): string {

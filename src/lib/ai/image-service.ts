@@ -440,8 +440,13 @@ async function tryOpenAiImage(
   prompt: string,
   aspectRatio: string,
   errors: ProviderAttemptError[],
-  options?: { model?: "gpt-image-2.6-flare" | "gpt-image-2.6-sunburst"; quality?: "low" | "medium" | "high" }
-): Promise<{ url: string; provider: string } | null> {
+  options?: {
+    model?: "gpt-image-2.6-flare" | "gpt-image-2.6-sunburst";
+    quality?: "low" | "medium" | "high" | "auto";
+    outputFormat?: "png" | "jpeg" | "webp";
+    background?: "opaque" | "transparent";
+  }
+): Promise<{ url: string; provider: string; modelUsed: string } | null> {
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (!apiKey || /^sk-your_/i.test(apiKey)) {
     errors.push({
@@ -459,82 +464,107 @@ async function tryOpenAiImage(
     process.env.OPENAI_IMAGE_MODEL?.trim() ||
     "gpt-image-2.6-flare";
   const quality = options?.quality || "medium";
+  const outputFormat = options?.outputFormat || "png";
+  const background =
+    options?.background === "transparent" && (outputFormat === "png" || outputFormat === "webp")
+      ? "transparent"
+      : "opaque";
   const size =
     aspectRatio === "16:9" || aspectRatio === "4:3"
       ? "1536x1024"
       : aspectRatio === "9:16" || aspectRatio === "3:4"
         ? "1024x1536"
         : "1024x1024";
-  try {
-    const res = await fetch("https://api.openai.com/v1/images/generations", {
-      method: "POST",
-      signal: AbortSignal.timeout(30000),
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model,
-        prompt,
-        n: 1,
-        size,
-        quality,
-        output_format: "png",
-      }),
-    });
-    if (!res.ok) {
-      const errJson = await res.json().catch(() => null);
-      const detail = errJson?.error?.message || res.statusText || "OpenAI image request failed";
-      errors.push({
-        provider: `OpenAI (${model})`,
-        code: classifyHttpError(res.status, detail),
-        status: res.status,
-        detail,
+
+  const payload: Record<string, unknown> = {
+    model,
+    prompt,
+    n: 1,
+    size,
+    quality,
+    output_format: outputFormat,
+  };
+  if (background === "transparent") {
+    payload.background = "transparent";
+  }
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch("https://api.openai.com/v1/images/generations", {
+        method: "POST",
+        signal: AbortSignal.timeout(30000),
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
       });
-      return null;
-    }
-    const json = await res.json();
-    const b64 = json?.data?.[0]?.b64_json;
-    if (b64) {
-      const buf = Buffer.from(b64, "base64");
-      if (!isValidImageBuffer(buf)) {
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        const detail = errJson?.error?.message || res.statusText || "OpenAI image request failed";
+        const code = classifyHttpError(res.status, detail);
+        // Retry once only on transient 5xx server errors
+        if (attempt === 0 && res.status >= 502 && res.status <= 504) {
+          await new Promise((r) => setTimeout(r, 800));
+          continue;
+        }
         errors.push({
           provider: `OpenAI (${model})`,
-          code: "error",
-          status: 502,
-          detail: "OpenAI returned invalid PNG image data.",
+          code,
+          status: res.status,
+          detail,
         });
         return null;
       }
-      const url = await saveMediaFile(`${uid("oai")}.png`, buf);
-      return { url, provider: `OpenAI (${model})` };
+      const json = await res.json();
+      const b64 = json?.data?.[0]?.b64_json;
+      const ext = outputFormat === "jpeg" ? "jpg" : outputFormat;
+      if (b64) {
+        const buf = Buffer.from(b64, "base64");
+        if (!isValidImageBuffer(buf)) {
+          errors.push({
+            provider: `OpenAI (${model})`,
+            code: "error",
+            status: 502,
+            detail: `OpenAI returned invalid ${outputFormat.toUpperCase()} image data.`,
+          });
+          return null;
+        }
+        const url = await saveMediaFile(`${uid("oai")}.${ext}`, buf);
+        return { url, provider: `OpenAI (${model})`, modelUsed: model };
+      }
+      const remoteUrl = json?.data?.[0]?.url;
+      if (remoteUrl) {
+        const imgRes = await fetch(remoteUrl, { signal: AbortSignal.timeout(12000) });
+        if (!imgRes.ok) return null;
+        const buf = Buffer.from(await imgRes.arrayBuffer());
+        if (!isValidImageBuffer(buf)) return null;
+        const url = await saveMediaFile(`${uid("oai")}.${ext}`, buf);
+        return { url, provider: `OpenAI (${model})`, modelUsed: model };
+      }
+      errors.push({
+        provider: `OpenAI (${model})`,
+        code: "error",
+        status: 502,
+        detail: "OpenAI response did not include image data.",
+      });
+      return null;
+    } catch (err) {
+      const isTimeout = err instanceof Error && /timeout|abort/i.test(err.name + err.message);
+      if (attempt === 0 && !isTimeout) {
+        await new Promise((r) => setTimeout(r, 800));
+        continue;
+      }
+      errors.push({
+        provider: `OpenAI (${model})`,
+        code: isTimeout ? "timeout" : "error",
+        status: isTimeout ? 504 : 502,
+        detail: err instanceof Error ? err.message : "Network error",
+      });
+      return null;
     }
-    const remoteUrl = json?.data?.[0]?.url;
-    if (remoteUrl) {
-      const imgRes = await fetch(remoteUrl, { signal: AbortSignal.timeout(12000) });
-      if (!imgRes.ok) return null;
-      const buf = Buffer.from(await imgRes.arrayBuffer());
-      if (!isValidImageBuffer(buf)) return null;
-      const url = await saveMediaFile(`${uid("oai")}.png`, buf);
-      return { url, provider: `OpenAI (${model})` };
-    }
-    errors.push({
-      provider: `OpenAI (${model})`,
-      code: "error",
-      status: 502,
-      detail: "OpenAI response did not include image data.",
-    });
-    return null;
-  } catch (err) {
-    const isTimeout = err instanceof Error && /timeout|abort/i.test(err.name + err.message);
-    errors.push({
-      provider: `OpenAI (${model})`,
-      code: isTimeout ? "timeout" : "error",
-      status: isTimeout ? 504 : 502,
-      detail: err instanceof Error ? err.message : "Network error",
-    });
-    return null;
   }
+  return null;
 }
 
 async function tryFalImage(
@@ -638,64 +668,13 @@ async function tryHuggingFaceImage(
   }
 }
 
-async function tryPollinationsImage(
-  prompt: string,
-  width: number,
-  height: number,
-  seed: number,
-  errors: ProviderAttemptError[]
-): Promise<{ url: string; provider: string } | null> {
-  const apiKey = process.env.POLLINATIONS_API_KEY?.trim();
-  const envModels = process.env.POLLINATIONS_MODELS?.split(",")
-    .map((m) => m.trim())
-    .filter(Boolean);
-  const models = envModels && envModels.length > 0 ? envModels : ["turbo", "flux"];
-  for (const model of models) {
-    try {
-      const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${width}&height=${height}&model=${model}&nologo=true&seed=${seed}`;
-      const headers: Record<string, string> = { "User-Agent": "Orbyntra/3.0" };
-      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-      const res = await fetch(url, {
-        signal: AbortSignal.timeout(18000),
-        headers,
-      });
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => null);
-        const detail =
-          errJson?.error?.message || errJson?.message || res.statusText || "Request failed";
-        errors.push({
-          provider: `Pollinations AI (${model})`,
-          code: classifyHttpError(res.status, detail),
-          status: res.status,
-          detail: String(detail).slice(0, 200),
-        });
-        continue;
-      }
-      const contentType = res.headers.get("content-type") || "";
-      if (!contentType.startsWith("image/")) continue;
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (!isValidImageBuffer(buf)) continue;
-      const ext = contentType.includes("png") ? "png" : "jpg";
-      const localUrl = await saveMediaFile(`${uid("ai")}.${ext}`, buf);
-      return { url: localUrl, provider: `Pollinations AI (${model})` };
-    } catch (err) {
-      const isTimeout = err instanceof Error && /timeout|abort/i.test(err.name + err.message);
-      errors.push({
-        provider: `Pollinations AI (${model})`,
-        code: isTimeout ? "timeout" : "error",
-        status: isTimeout ? 504 : 502,
-        detail: err instanceof Error ? err.message : "Network error",
-      });
-    }
-  }
-  return null;
-}
-
 export async function generateImageService(input: {
   prompt: string;
   aspectRatio?: "16:9" | "1:1" | "4:3" | "3:4" | "9:16";
   model?: "gpt-image-2.6-flare" | "gpt-image-2.6-sunburst";
-  quality?: "low" | "medium" | "high";
+  quality?: "low" | "medium" | "high" | "auto";
+  outputFormat?: "png" | "jpeg" | "webp";
+  background?: "opaque" | "transparent";
   category?: ImageCategory;
   seed?: number;
   variation?: boolean;
@@ -748,17 +727,18 @@ export async function generateImageService(input: {
     : "Generated Artwork";
 
   const providerErrors: ProviderAttemptError[] = [];
-  logImageStage("IMAGE_PROVIDER_SELECTED", requestId, { order: ["openai", "gemini", "fal", "huggingface", "pollinations"] });
+  logImageStage("IMAGE_PROVIDER_SELECTED", requestId, { order: ["openai", "gemini", "fal", "huggingface"] });
   logImageStage("IMAGE_PROVIDER_REQUEST_STARTED", requestId, { width: dims.w, height: dims.h, seed });
   const liveResult =
     (await tryOpenAiImage(generationPrompt, resolvedAspectRatio, providerErrors, {
       model: input.model,
       quality: input.quality,
+      outputFormat: input.outputFormat,
+      background: input.background,
     })) ||
     (await tryGeminiImage(generationPrompt, providerErrors)) ||
     (await tryFalImage(generationPrompt, dims.w, dims.h, providerErrors)) ||
-    (await tryHuggingFaceImage(generationPrompt, providerErrors)) ||
-    (await tryPollinationsImage(generationPrompt, dims.w, dims.h, seed, providerErrors));
+    (await tryHuggingFaceImage(generationPrompt, providerErrors));
 
   if (liveResult) {
     logImageStage("IMAGE_PROVIDER_RESPONSE_RECEIVED", requestId, { provider: liveResult.provider });
@@ -774,6 +754,13 @@ export async function generateImageService(input: {
       aspectRatio: resolvedAspectRatio,
       width: dims.w,
       height: dims.h,
+      outputFormat: input.outputFormat || "png",
+      background: input.background || "opaque",
+      quality: input.quality || "medium",
+      modelUsed:
+        "modelUsed" in liveResult && typeof liveResult.modelUsed === "string"
+          ? liveResult.modelUsed
+          : liveResult.provider,
       styleTag: resolvedCategory !== "random creative" ? resolvedCategory : "AI Generated",
       category: resolvedCategory,
       seed,
@@ -811,7 +798,7 @@ export async function generateImageService(input: {
       (e) => e.code === "rate_limit" || e.code === "missing_key" || e.code === "auth_error"
     )
   ) {
-    userError = `Image provider rate limit / quota reached (${rateLimited.provider}: ${rateLimited.detail.slice(0, 120)}). Wait ~45s or configure HF_API_TOKEN / FAL_KEY / POLLINATIONS_API_KEY.`;
+    userError = `Image provider rate limit / quota reached (${rateLimited.provider}: ${rateLimited.detail.slice(0, 120)}). Please configure OPENAI_API_KEY, HF_API_TOKEN, or FAL_KEY.`;
     status = 429;
   } else if (timedOut) {
     userError = `Image generation timed out (${timedOut.provider}). Please click Retry.`;

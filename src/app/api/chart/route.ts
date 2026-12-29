@@ -71,7 +71,18 @@ Rules:
     return null;
   }
 
-  const allowedTypes: ChartType[] = ["bar", "line", "area", "pie", "doughnut", "scatter"];
+  const allowedTypes: ChartType[] = [
+    "bar",
+    "line",
+    "area",
+    "pie",
+    "doughnut",
+    "scatter",
+    "bubble",
+    "radar",
+    "heatmap",
+    "mixed",
+  ];
   const chartType: ChartType = allowedTypes.includes(parsed.chartType) ? parsed.chartType : "bar";
   const series: ChartSeries[] = parsed.series.map((s: ChartSeries, idx: number) => ({
     key: String(s.key),

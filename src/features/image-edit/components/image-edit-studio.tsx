@@ -331,10 +331,16 @@ export function ImageEditStudio({ artifact, onUpdate, onNotify }: ImageEditStudi
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-3">
                 <SliderControl label="Brightness" value={params.brightness} min={50} max={150} suffix="%" onChange={(v) => updateParam("brightness", v)} />
+                <SliderControl label="Exposure" value={params.exposure ?? 0} min={-50} max={50} onChange={(v) => updateParam("exposure", v)} />
                 <SliderControl label="Contrast" value={params.contrast} min={50} max={160} suffix="%" onChange={(v) => updateParam("contrast", v)} />
+                <SliderControl label="Highlights" value={params.highlights ?? 0} min={-50} max={50} onChange={(v) => updateParam("highlights", v)} />
+                <SliderControl label="Shadows" value={params.shadows ?? 0} min={-50} max={50} onChange={(v) => updateParam("shadows", v)} />
                 <SliderControl label="Saturation" value={params.saturation} min={0} max={200} suffix="%" onChange={(v) => updateParam("saturation", v)} />
+                <SliderControl label="Temperature" value={params.temperature ?? 0} min={-50} max={50} onChange={(v) => updateParam("temperature", v)} />
+                <SliderControl label="Tint" value={params.tint ?? 0} min={-50} max={50} onChange={(v) => updateParam("tint", v)} />
                 <SliderControl label="Warmth" value={params.warmth} min={-60} max={60} onChange={(v) => updateParam("warmth", v)} />
                 <SliderControl label="Soft Blue Light" value={params.blueLighting} min={0} max={100} onChange={(v) => updateParam("blueLighting", v)} />
+                <SliderControl label="Sharpen" value={params.sharpen ?? 0} min={0} max={100} onChange={(v) => updateParam("sharpen", v)} />
                 <SliderControl label="Blur" value={params.blur} min={0} max={10} step={0.5} suffix="px" onChange={(v) => updateParam("blur", v)} />
                 <SliderControl label="Vignette" value={params.vignette} min={0} max={100} onChange={(v) => updateParam("vignette", v)} />
               </div>
@@ -473,6 +479,24 @@ export function ImageEditStudio({ artifact, onUpdate, onNotify }: ImageEditStudi
                     />
                   ))}
                 </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="text-[11px] font-medium text-muted-foreground">Shape Overlay:</span>
+                {(["none", "rect", "circle", "badge"] as const).map((shape) => (
+                  <button
+                    key={shape}
+                    type="button"
+                    onClick={() => updateParam("shapeOverlay", shape, true)}
+                    className={cn(
+                      "px-2.5 py-1 rounded-lg text-[11px] capitalize border transition-colors",
+                      (params.shapeOverlay ?? "none") === shape
+                        ? "brand-gradient text-white border-transparent"
+                        : "border-border text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {shape === "none" ? "None" : shape === "rect" ? "Frame" : shape === "circle" ? "Circle" : "Pill Badge"}
+                  </button>
+                ))}
               </div>
             </div>
           )}

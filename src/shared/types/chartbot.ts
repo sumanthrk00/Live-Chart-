@@ -1,8 +1,33 @@
-export type GenerationKind = "chat" | "chart" | "image" | "edit" | "video" | "document";
+export type GenerationKind =
+  | "chat"
+  | "chart"
+  | "image"
+  | "edit"
+  | "video"
+  | "document"
+  | "design"
+  | "files";
 
-export type StudioKind = "chart" | "image" | "edit" | "video" | "document";
+export type StudioKind =
+  | "chart"
+  | "image"
+  | "edit"
+  | "video"
+  | "document"
+  | "design"
+  | "files";
 
-export type ChartType = "bar" | "line" | "area" | "pie" | "doughnut" | "scatter";
+export type ChartType =
+  | "bar"
+  | "line"
+  | "area"
+  | "pie"
+  | "doughnut"
+  | "scatter"
+  | "bubble"
+  | "radar"
+  | "heatmap"
+  | "mixed";
 
 export interface ChartSeries {
   key: string;
@@ -24,6 +49,9 @@ export interface ChartArtifact {
   data: ChartDatum[];
   insights?: string;
   sourceLabel?: string; // e.g., "CSV upload: sales.csv" or "Prompt data"
+  heightPx?: number;
+  filterText?: string;
+  showBrush?: boolean;
   mode: "live" | "demo";
   provider: string;
   createdAt: string;
@@ -38,6 +66,10 @@ export interface ImageArtifact {
   aspectRatio: "16:9" | "1:1" | "4:3" | "3:4" | "9:16";
   width: number;
   height: number;
+  outputFormat?: "png" | "jpeg" | "webp";
+  background?: "opaque" | "transparent";
+  quality?: "low" | "medium" | "high" | "auto";
+  modelUsed?: string;
   styleTag?: string;
   category?: string;
   seed?: number;
@@ -72,6 +104,13 @@ export interface ImageEditParams {
   textOverlay: string;
   textPosition: "top" | "center" | "bottom";
   textColor: string;
+  exposure?: number; // -50 to 50
+  highlights?: number; // -50 to 50
+  shadows?: number; // -50 to 50
+  temperature?: number; // -50 to 50
+  tint?: number; // -50 to 50
+  sharpen?: number; // 0 to 100
+  shapeOverlay?: "none" | "rect" | "circle" | "badge";
 }
 
 export interface ImageEditArtifact {
@@ -125,6 +164,10 @@ export interface VideoEditParams {
   captionSize: "sm" | "md" | "lg";
   captionStyle: "pill" | "coral" | "outline";
   muted: boolean;
+  volume?: number; // 0..1
+  splitPoints?: number[]; // normalized 0..1
+  transition?: "none" | "fade" | "slide" | "zoom";
+  cropAspect?: CropAspect;
 }
 
 export interface VideoArtifact {
@@ -159,6 +202,39 @@ export interface DocumentSection {
   };
 }
 
+export interface WordTableData {
+  id: string;
+  headers: string[];
+  rows: string[][];
+  colWidths?: number[]; // percentages summing to 100
+  rowHeights?: number[]; // px
+  wrapText?: boolean;
+}
+
+export interface WordBlock {
+  id: string;
+  type: "heading1" | "heading2" | "paragraph" | "bullet" | "table" | "pageBreak" | "image";
+  text?: string;
+  align?: "left" | "center" | "right";
+  bold?: boolean;
+  italic?: boolean;
+  fontSize?: number;
+  fontFamily?: string;
+  imageUrl?: string;
+  table?: WordTableData;
+}
+
+export interface PptSlide {
+  id: string;
+  layout: "title" | "bullets" | "two-column" | "table" | "image-text";
+  title: string;
+  subtitle?: string;
+  bullets: string[];
+  speakerNotes?: string;
+  imageUrl?: string;
+  table?: { headers: string[]; rows: string[][] };
+}
+
 export interface DocumentArtifact {
   kind: "document";
   id: string;
@@ -170,6 +246,14 @@ export interface DocumentArtifact {
   fileName: string;
   fileUrl: string;
   sections: DocumentSection[];
+  theme?: "classic" | "obsidian" | "ocean" | "emerald" | "sunset";
+  pageSize?: "A4" | "Letter";
+  margins?: { top: number; right: number; bottom: number; left: number };
+  headerText?: string;
+  footerText?: string;
+  showPageNumbers?: boolean;
+  richBlocks?: WordBlock[];
+  slides?: PptSlide[];
   mode: "live" | "demo";
   provider: string;
   note?: string;
@@ -196,6 +280,13 @@ export interface Attachment {
   columns?: string[];
 }
 
+export interface HistoryItemVersion {
+  id: string;
+  createdAt: string;
+  summary: string;
+  artifact: ChartBotArtifact;
+}
+
 export interface HistoryItem {
   id: string;
   kind: StudioKind;
@@ -204,8 +295,20 @@ export interface HistoryItem {
   thumbnailUrl?: string;
   mode: "live" | "demo";
   pinned?: boolean;
+  favorite?: boolean;
+  tags?: string[];
+  projectId?: string;
+  versions?: HistoryItemVersion[];
   createdAt: string;
   artifact: ChartBotArtifact;
+}
+
+export interface ResearchCitation {
+  title: string;
+  url: string;
+  source: string;
+  snippet: string;
+  verified: boolean;
 }
 
 export interface ChatMessage {
@@ -222,6 +325,11 @@ export interface ChatMessage {
   requestedKind?: GenerationKind | "auto";
   replyMode?: "live" | "demo";
   replyProvider?: string;
+  researchMode?: boolean;
+  citations?: ResearchCitation[];
+  modelUsed?: string;
+  providerUsed?: string;
+  editedAt?: string;
 }
 
 export interface ChatSession {
@@ -252,6 +360,40 @@ export interface ProviderTestResult {
   testedAt: string;
 }
 
+export interface BrandKit {
+  id: string;
+  name: string;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  backgroundColor: string;
+  fontFamily: string;
+  tagline?: string;
+  updatedAt: string;
+}
+
+export interface SavedPrompt {
+  id: string;
+  title: string;
+  prompt: string;
+  kind: GenerationKind | "auto";
+  favorite?: boolean;
+  createdAt: string;
+}
+
+export interface CreativeProject {
+  id: string;
+  name: string;
+  folder: string;
+  favorite?: boolean;
+  assetIds: string[];
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type UsageStats = Record<GenerationKind, number>;
+
 export interface ProviderStatus {
   geminiConfigured: boolean;
   geminiTextModel: string;
@@ -262,12 +404,20 @@ export interface ProviderStatus {
   openrouterModel: string;
   openaiConfigured: boolean;
   openaiModel: string;
+  anthropicConfigured?: boolean;
+  anthropicModel?: string;
   hfConfigured: boolean;
   hfImageModel: string;
   falConfigured: boolean;
   replicateConfigured: boolean;
   tested?: boolean;
   providers?: ProviderTestResult[];
+  defaults?: ProviderDefaults;
+  usageSummary?: {
+    totalRequests: number;
+    failedRequests: number;
+    byProvider: Record<string, number>;
+  };
   capabilities: {
     chat: { mode: "live" | "demo"; provider: string; status?: ProviderConnectionState };
     chart: { mode: "live" | "demo"; provider: string; status?: ProviderConnectionState };
@@ -275,5 +425,47 @@ export interface ProviderStatus {
     edit: { mode: "live" | "demo"; provider: string; status?: ProviderConnectionState };
     video: { mode: "live" | "demo"; provider: string; status?: ProviderConnectionState };
     document?: { mode: "live" | "demo"; provider: string; status?: ProviderConnectionState };
+    embedding?: { mode: "live" | "demo"; provider: string; status?: ProviderConnectionState };
   };
+}
+
+export interface ProviderDefaults {
+  textProvider: "auto" | "gemini" | "openai" | "anthropic" | "groq" | "openrouter";
+  textModel?: string;
+  imageProvider: "auto" | "openai" | "gemini" | "hf" | "pollinations";
+  imageModel?: string;
+  videoProvider: "auto" | "fal" | "replicate" | "motion-studio";
+  videoModel?: string;
+  embeddingProvider: "auto" | "openai" | "gemini";
+  embeddingModel?: string;
+}
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  name: string;
+  role: "owner" | "member";
+  createdAt: string;
+}
+
+export type JobStatus = "queued" | "processing" | "completed" | "failed";
+
+export interface BackgroundJob {
+  id: string;
+  type: "video" | "image" | "document";
+  status: JobStatus;
+  progress: number; // 0-100
+  message: string;
+  artifact?: ChartBotArtifact;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuditEvent {
+  id: string;
+  action: string;
+  userId?: string;
+  detail?: string;
+  createdAt: string;
 }

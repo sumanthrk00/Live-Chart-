@@ -11,6 +11,45 @@ const requestSchema = z.object({
   imageDataUrl: z.string().optional(),
 });
 
+async function tryOpenAiEdit(
+  instruction: string,
+  imageDataUrl?: string
+): Promise<{ editedUrl: string; provider: string } | null> {
+  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  if (!apiKey || /^sk-your_/i.test(apiKey) || !imageDataUrl || !imageDataUrl.startsWith("data:image/")) {
+    return null;
+  }
+
+  const match = imageDataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+  if (!match) return null;
+  const [, mimeType, base64Data] = match;
+  if (mimeType.includes("svg")) return null;
+
+  const model = process.env.OPENAI_EDIT_MODEL?.trim() || "gpt-image-2.6-sunburst";
+  const buf = Buffer.from(base64Data, "base64");
+  const ext = mimeType.includes("jpeg") ? "jpg" : mimeType.includes("webp") ? "webp" : "png";
+  const form = new FormData();
+  form.append("model", model);
+  form.append("prompt", instruction);
+  form.append("image", new Blob([buf], { type: mimeType }), `source.${ext}`);
+
+  const res = await fetch("https://api.openai.com/v1/images/edits", {
+    method: "POST",
+    signal: AbortSignal.timeout(30000),
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: form,
+  });
+
+  if (!res.ok) return null;
+  const json = await res.json();
+  const b64 = json?.data?.[0]?.b64_json;
+  if (!b64) return null;
+  const url = await saveMediaFile(`${uid("edit")}.png`, Buffer.from(b64, "base64"));
+  return { editedUrl: url, provider: `OpenAI (${model})` };
+}
+
 async function tryGeminiEdit(
   instruction: string,
   imageDataUrl?: string
@@ -87,7 +126,9 @@ export async function POST(req: NextRequest) {
     const { params, summary } = parseEditInstruction(instruction);
 
     try {
-      const live = await tryGeminiEdit(instruction, imageDataUrl);
+      const live =
+        (await tryOpenAiEdit(instruction, imageDataUrl)) ||
+        (await tryGeminiEdit(instruction, imageDataUrl));
       if (live) {
         return NextResponse.json({
           mode: "live",

@@ -22,6 +22,13 @@ export const DEFAULT_EDIT_PARAMS: ImageEditParams = {
   textOverlay: "",
   textPosition: "bottom",
   textColor: "#ffffff",
+  exposure: 0,
+  highlights: 0,
+  shadows: 0,
+  temperature: 0,
+  tint: 0,
+  sharpen: 0,
+  shapeOverlay: "none",
 };
 
 export function parseEditInstruction(instruction: string): {
@@ -325,7 +332,11 @@ export async function applyCanvasImageEdits(
   const threshold = params.bgThreshold * 2.1;
   const feather = 28;
   const blueStrength = params.blueLighting / 100;
-  const warmthShift = (params.warmth / 100) * 32;
+  const warmthShift = ((params.warmth + (params.temperature ?? 0)) / 100) * 32;
+  const tintShift = ((params.tint ?? 0) / 100) * 28;
+  const exposureMult = Math.pow(2, (params.exposure ?? 0) / 45);
+  const shadowLift = ((params.shadows ?? 0) / 100) * 48;
+  const highlightPull = ((params.highlights ?? 0) / 100) * 48;
 
   for (let i = 0; i < data.length; i += 4) {
     let r = data[i];
@@ -346,21 +357,68 @@ export async function applyCanvasImageEdits(
       }
     }
 
+    if (exposureMult !== 1) {
+      r *= exposureMult;
+      g *= exposureMult;
+      b *= exposureMult;
+    }
+
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (shadowLift !== 0 && lum < 128) {
+      const w = (128 - lum) / 128;
+      r += shadowLift * w;
+      g += shadowLift * w;
+      b += shadowLift * w;
+    }
+    if (highlightPull !== 0 && lum > 128) {
+      const w = (lum - 128) / 128;
+      r += highlightPull * w;
+      g += highlightPull * w;
+      b += highlightPull * w;
+    }
+
     if (warmthShift !== 0) {
-      r = Math.min(255, Math.max(0, r + warmthShift));
-      b = Math.min(255, Math.max(0, b - warmthShift));
+      r += warmthShift;
+      b -= warmthShift;
+    }
+
+    if (tintShift !== 0) {
+      g -= tintShift;
+      r += tintShift * 0.5;
+      b += tintShift * 0.5;
     }
 
     if (blueStrength > 0 && a > 0) {
-      r = Math.min(255, Math.max(0, r * (1 - blueStrength * 0.14) + 12 * blueStrength));
-      g = Math.min(255, Math.max(0, g * (1 - blueStrength * 0.04) + 32 * blueStrength));
-      b = Math.min(255, Math.max(0, b + 68 * blueStrength));
+      r = r * (1 - blueStrength * 0.14) + 12 * blueStrength;
+      g = g * (1 - blueStrength * 0.04) + 32 * blueStrength;
+      b = b + 68 * blueStrength;
     }
 
-    data[i] = r;
-    data[i + 1] = g;
-    data[i + 2] = b;
+    data[i] = Math.min(255, Math.max(0, r));
+    data[i + 1] = Math.min(255, Math.max(0, g));
+    data[i + 2] = Math.min(255, Math.max(0, b));
     data[i + 3] = a;
+  }
+
+  // Optional sharpen convolution pass
+  if ((params.sharpen ?? 0) > 0) {
+    const amount = Math.min(1, (params.sharpen ?? 0) / 100) * 0.7;
+    const src = new Uint8ClampedArray(data);
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        const idx = (y * width + x) * 4;
+        for (let c = 0; c < 3; c++) {
+          const center = src[idx + c];
+          const neighbors =
+            (src[idx - 4 + c] +
+              src[idx + 4 + c] +
+              src[idx - width * 4 + c] +
+              src[idx + width * 4 + c]) /
+            4;
+          data[idx + c] = Math.min(255, Math.max(0, center + (center - neighbors) * amount * 2.2));
+        }
+      }
+    }
   }
 
   ctx.putImageData(imageData, 0, 0);
@@ -409,7 +467,36 @@ export async function applyCanvasImageEdits(
     octx.fillRect(0, 0, width, height);
   }
 
-  // Step 6: Optional Text Overlay / Watermark
+  // Step 6: Optional Shape & Text Overlay
+  if (params.shapeOverlay && params.shapeOverlay !== "none") {
+    octx.save();
+    octx.strokeStyle = params.textColor || "#ffffff";
+    octx.lineWidth = Math.max(3, Math.round(Math.min(width, height) * 0.008));
+    if (params.shapeOverlay === "rect") {
+      const pad = Math.round(Math.min(width, height) * 0.06);
+      octx.strokeRect(pad, pad, width - pad * 2, height - pad * 2);
+    } else if (params.shapeOverlay === "circle") {
+      octx.beginPath();
+      octx.arc(width / 2, height / 2, Math.min(width, height) * 0.42, 0, Math.PI * 2);
+      octx.stroke();
+    } else if (params.shapeOverlay === "badge") {
+      octx.fillStyle = "rgba(15, 23, 42, 0.72)";
+      const bw = Math.round(width * 0.56);
+      const bh = Math.round(Math.min(width, height) * 0.13);
+      const bx = (width - bw) / 2;
+      const by =
+        params.textPosition === "top"
+          ? bh * 0.45
+          : params.textPosition === "center"
+            ? (height - bh) / 2
+            : height - bh * 1.45;
+      octx.beginPath();
+      octx.roundRect(bx, by, bw, bh, bh / 2);
+      octx.fill();
+    }
+    octx.restore();
+  }
+
   const label = params.textOverlay?.trim();
   if (label) {
     const fontSize = Math.max(20, Math.round(Math.min(width, height) * 0.06));

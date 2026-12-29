@@ -11,6 +11,9 @@ import {
 } from "lucide-react";
 import type { DocumentArtifact, DocumentFormat } from "@/shared/types/chartbot";
 import { cn, downloadFileUrl } from "@/lib/utils";
+import { WordEditor } from "@/features/document/components/word-editor";
+import { PptBuilder } from "@/features/document/components/ppt-builder";
+import { PdfWorkspace } from "@/features/document/components/pdf-workspace";
 
 interface DocumentStudioProps {
   artifact: DocumentArtifact;
@@ -227,55 +230,15 @@ export function DocumentStudio({
         </div>
       </div>
 
-      {/* Live Document / Slide Preview */}
-      <div className="space-y-3 pb-4">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground px-1">
-          {artifact.format === "pptx"
-            ? `Slide Preview (${artifact.sections.length + 1} slides)`
-            : `Document Outline (${artifact.sections.length} sections)`}
-        </p>
-
-        {artifact.format === "pptx" && (
-          <div className="rounded-2xl border border-border bg-[#14151D] text-white p-5 shadow-md space-y-2 relative overflow-hidden">
-            <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-[#EB5939]" />
-            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-              Slide 1 • Cover
-            </span>
-            <h4 className="text-lg font-bold">{artifact.title}</h4>
-            {artifact.subtitle && (
-              <p className="text-xs text-slate-300">{artifact.subtitle}</p>
-            )}
-          </div>
+      {/* Interactive Studio Workspace by Format */}
+      <div className="flex-1 min-h-0 flex flex-col">
+        {artifact.format === "pdf" ? (
+          <PdfWorkspace artifact={artifact} onUpdate={onUpdate} onNotify={onNotify} />
+        ) : artifact.format === "docx" ? (
+          <WordEditor artifact={artifact} onUpdate={onUpdate} onNotify={onNotify} />
+        ) : (
+          <PptBuilder artifact={artifact} onUpdate={onUpdate} onNotify={onNotify} />
         )}
-
-        {artifact.sections.map((section, idx) => (
-          <div
-            key={`${section.heading}-${idx}`}
-            className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-2 relative overflow-hidden"
-          >
-            {artifact.format === "pptx" && (
-              <div className="absolute left-0 right-0 top-0 h-1 bg-[#EB5939]" />
-            )}
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="text-sm font-bold text-primary">{section.heading}</h4>
-              {artifact.format === "pptx" && (
-                <span className="text-[10px] font-mono text-muted-foreground">
-                  Slide {idx + 2}
-                </span>
-              )}
-            </div>
-            {section.body && (
-              <p className="text-xs leading-relaxed text-foreground/85">{section.body}</p>
-            )}
-            {section.bullets.length > 0 && (
-              <ul className="space-y-1 pl-4 list-disc text-xs text-foreground/80">
-                {section.bullets.map((b, bIdx) => (
-                  <li key={bIdx}>{b}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-        ))}
       </div>
     </div>
   );

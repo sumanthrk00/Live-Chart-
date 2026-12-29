@@ -4,29 +4,26 @@ import React, { useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 
 const STAGES = [
-  { at: 0, text: "Interpreting prompt" },
-  { at: 25, text: "Composing scene & lighting" },
-  { at: 55, text: "Rendering fine details" },
-  { at: 80, text: "Refining & finalizing artwork" },
+  "Preparing prompt",
+  "Generating image",
+  "Processing result",
 ];
 
 /**
  * Orbyntra-branded image generation loader with orbital aurora animation
- * and a slow asymptotic progress curve that keeps advancing until completion.
+ * and honest indeterminate status stages (without invented percentages).
  */
-export function CreatingImageLoader({ label = "Creating image" }: { label?: string }) {
+export function CreatingImageLoader({ label = "Creating your image..." }: { label?: string }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [percent, setPercent] = useState(5);
+  const [stageIdx, setStageIdx] = useState(0);
 
   useEffect(() => {
-    const startTime = Date.now();
-    const interval = window.setInterval(() => {
-      const elapsedSec = (Date.now() - startTime) / 1000;
-      // Smooth asymptotic curve: ~35% at 6s, ~65% at 15s, ~85% at 30s, creeping to 98%
-      const next = Math.min(98, Math.round(5 + 93 * (1 - Math.exp(-elapsedSec / 16))));
-      setPercent(next);
-    }, 250);
-    return () => window.clearInterval(interval);
+    const t1 = window.setTimeout(() => setStageIdx(1), 900);
+    const t2 = window.setTimeout(() => setStageIdx(2), 6500);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
   }, []);
 
   useEffect(() => {
@@ -110,8 +107,7 @@ export function CreatingImageLoader({ label = "Creating image" }: { label?: stri
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  const currentStage =
-    [...STAGES].reverse().find((s) => percent >= s.at)?.text ?? STAGES[0].text;
+  const currentStage = STAGES[stageIdx] ?? STAGES[0];
 
   return (
     <div className="w-full max-w-[360px] rounded-2xl border border-border bg-card/95 p-4 shadow-lg backdrop-blur-sm animate-rise">
@@ -125,20 +121,14 @@ export function CreatingImageLoader({ label = "Creating image" }: { label?: stri
             <p className="text-[11px] text-muted-foreground truncate">{currentStage}…</p>
           </div>
         </div>
-        <span className="rounded-full bg-primary/10 border border-primary/25 px-2.5 py-0.5 text-[11px] font-mono font-semibold text-primary tabular-nums shrink-0">
-          {percent}%
-        </span>
       </div>
 
       <div className="relative flex items-center justify-center rounded-xl border border-border/70 bg-muted/40 overflow-hidden aspect-[16/10]">
         <canvas ref={canvasRef} width={320} height={200} className="w-full h-full" />
       </div>
 
-      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-        <div
-          className="h-full rounded-full brand-gradient transition-all duration-300"
-          style={{ width: `${percent}%` }}
-        />
+      <div className="thinking-progress mt-3" aria-hidden="true">
+        <span />
       </div>
     </div>
   );

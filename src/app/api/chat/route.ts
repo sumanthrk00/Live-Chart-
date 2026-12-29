@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getGeminiCandidateModels } from "@/lib/ai/provider-manager";
+import { recordProviderUsage } from "@/lib/server-db";
+import type { ResearchCitation } from "@/shared/types/chartbot";
 
 export const maxDuration = 60;
 
@@ -13,6 +15,13 @@ const requestSchema = z.object({
   message: z.string().min(1),
   history: z.array(messageSchema).max(20).optional(),
   stream: z.boolean().optional(),
+  researchMode: z.boolean().optional(),
+  memoryEnabled: z.boolean().optional(),
+  preferredProvider: z
+    .enum(["auto", "gemini", "openai", "anthropic", "groq", "openrouter"])
+    .optional(),
+  preferredModel: z.string().max(120).optional(),
+  tabularContext: z.string().max(40_000).optional(),
   attachments: z.array(z.object({
     name: z.string().max(180),
     type: z.enum(["image", "pdf"]),
@@ -996,6 +1005,119 @@ async function buildSmartFallbackReply(
   };
 }
 
+async function fetchVerifiedResearchSources(query: string): Promise<ResearchCitation[]> {
+  const citations: ResearchCitation[] = [];
+  const topic = extractTopic(query);
+  if (!topic || topic.length < 2) return citations;
+
+  try {
+    const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+      topic
+    )}&srlimit=3&format=json&origin=*`;
+    const res = await fetch(searchUrl, { signal: AbortSignal.timeout(4500) });
+    if (res.ok) {
+      const data = await res.json();
+      const hits: Array<{ title?: string; snippet?: string }> = data?.query?.search ?? [];
+      for (const hit of hits.slice(0, 3)) {
+        if (!hit.title) continue;
+        const cleanSnippet = String(hit.snippet || "")
+          .replace(/<[^>]+>/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+        citations.push({
+          title: hit.title,
+          url: `https://en.wikipedia.org/wiki/${encodeURIComponent(hit.title.replace(/\s+/g, "_"))}`,
+          source: "Wikipedia",
+          snippet: cleanSnippet,
+          verified: true,
+        });
+      }
+    }
+  } catch {
+    // ignore network failure
+  }
+
+  try {
+    const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(
+      topic
+    )}&format=json&no_html=1&skip_disambig=1`;
+    const res = await fetch(ddgUrl, { signal: AbortSignal.timeout(4500) });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.AbstractText && data?.AbstractURL) {
+        citations.push({
+          title: String(data.Heading || topic),
+          url: String(data.AbstractURL),
+          source: String(data.AbstractSource || "DuckDuckGo"),
+          snippet: String(data.AbstractText).slice(0, 260),
+          verified: true,
+        });
+      }
+    }
+  } catch {
+    // ignore network failure
+  }
+
+  return citations.slice(0, 5);
+}
+
+async function tryAnthropic(
+  message: string,
+  history: { role: "user" | "assistant"; content: string }[],
+  errors: ProviderAttemptError[],
+  preferredModel?: string
+): Promise<ChatResult | null> {
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+  if (!apiKey) return null;
+  const model = preferredModel?.trim() || process.env.ANTHROPIC_MODEL?.trim() || "claude-3-5-sonnet-latest";
+
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    signal: AbortSignal.timeout(30000),
+    headers: {
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: 2048,
+      system: buildSystemPrompt(),
+      messages: [
+        ...history.slice(-10).map((h) => ({
+          role: h.role,
+          content: h.content,
+        })),
+        { role: "user", content: message },
+      ],
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => null);
+    errors.push({
+      provider: `Anthropic (${model})`,
+      status: res.status,
+      detail: errBody?.error?.message || res.statusText,
+    });
+    return null;
+  }
+
+  const json = await res.json();
+  const reply = Array.isArray(json?.content)
+    ? json.content
+        .filter((c: { type?: string; text?: string }) => c?.type === "text" && c?.text)
+        .map((c: { text: string }) => c.text)
+        .join("\n")
+    : "";
+  if (!reply.trim()) return null;
+  return {
+    reply: reply.trim(),
+    provider: `Anthropic (${model})`,
+    mode: "live",
+  };
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -1007,10 +1129,32 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { message, history = [], attachments = [], stream = false } = parsed.data;
+    const {
+      message,
+      history: rawHistory = [],
+      attachments = [],
+      stream = false,
+      researchMode = false,
+      memoryEnabled = true,
+      preferredProvider = "auto",
+      preferredModel,
+      tabularContext,
+    } = parsed.data;
+    const history = memoryEnabled ? rawHistory : [];
     const hasPdf = attachments.some((attachment) => attachment.type === "pdf");
     const worldContext = attachments.length === 0 ? await fetchWorldInformationContext(message) : "";
-    const enrichedMessage = worldContext ? `${message}${worldContext}` : message;
+    const citations = researchMode && attachments.length === 0
+      ? await fetchVerifiedResearchSources(message)
+      : [];
+    const citationContext = citations.length > 0
+      ? `\n\n[VERIFIED RESEARCH SOURCES — cite ONLY from these verified sources and clearly distinguish verified facts from AI synthesis. Never invent URLs or citations:]\n${citations
+          .map((c, idx) => `${idx + 1}. ${c.title} (${c.source}) — ${c.url}\n   Excerpt: ${c.snippet}`)
+          .join("\n")}`
+      : researchMode
+        ? `\n\n[RESEARCH MODE: No external verified sources matched this query. Clearly state which parts are general AI synthesis without fabricating citations.]`
+        : "";
+    const tabularPrompt = tabularContext ? `\n\n[UPLOADED TABULAR DATA CONTEXT]\n${tabularContext}` : "";
+    const enrichedMessage = `${message}${tabularPrompt}${worldContext}${citationContext}`;
 
     if (stream) {
       const encoder = new TextEncoder();
@@ -1130,6 +1274,7 @@ export async function POST(req: NextRequest) {
             try {
               const result = await attempt();
               if (result) {
+                void recordProviderUsage(result.provider, false);
                 const normalized = normalizeAssistantDiagrams(result.reply);
                 sendEvent({
                   type: "done",
@@ -1137,6 +1282,7 @@ export async function POST(req: NextRequest) {
                   provider: result.provider,
                   reply: normalized,
                   thinking: result.thinking,
+                  citations,
                 });
                 controller.close();
                 return;
@@ -1173,6 +1319,7 @@ export async function POST(req: NextRequest) {
             mode: fallback.mode,
             provider: fallback.provider,
             reply: fallback.reply,
+            citations,
           });
           controller.close();
         },
@@ -1189,60 +1336,78 @@ export async function POST(req: NextRequest) {
 
     // 1. Try whichever live LLM API key is configured server-side, in priority order
     const errors: ProviderAttemptError[] = [];
-    const attempts: (() => Promise<ChatResult | null>)[] = [
-      () => tryGemini(enrichedMessage, history, errors, attachments),
-      ...(hasPdf ? [] : [
-      () =>
-        tryOpenAiCompatible(
-          {
-            url: "https://api.groq.com/openai/v1/chat/completions",
-            apiKey: process.env.GROQ_API_KEY,
-            model: process.env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile",
-            providerLabel: `Groq (${process.env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile"})`,
-            message: enrichedMessage,
-            history,
-            attachments,
-          },
-          errors
-        ),
-      () =>
-        tryOpenAiCompatible(
-          {
-            url: "https://openrouter.ai/api/v1/chat/completions",
-            apiKey: process.env.OPENROUTER_API_KEY,
-            model:
-              process.env.OPENROUTER_MODEL?.trim() || "meta-llama/llama-3.3-70b-instruct:free",
-            providerLabel: `OpenRouter (${process.env.OPENROUTER_MODEL?.trim() || "llama-3.3-70b-instruct:free"})`,
-            extraHeaders: { "X-Title": "Orbyntra" },
-            message: enrichedMessage,
-            history,
-            attachments,
-          },
-          errors
-        ),
-      () =>
-        tryOpenAiCompatible(
-          {
-            url: "https://api.openai.com/v1/chat/completions",
-            apiKey: process.env.OPENAI_API_KEY,
-            model: process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini",
-            providerLabel: `OpenAI (${process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini"})`,
-            message: enrichedMessage,
-            history,
-            attachments,
-          },
-          errors
-        ),
-      ]),
-    ];
+    const anthropicAttempt = () => tryAnthropic(enrichedMessage, history, errors, preferredModel);
+    const geminiAttempt = () => tryGemini(enrichedMessage, history, errors, attachments);
+    const groqAttempt = () =>
+      tryOpenAiCompatible(
+        {
+          url: "https://api.groq.com/openai/v1/chat/completions",
+          apiKey: process.env.GROQ_API_KEY,
+          model: (preferredProvider === "groq" && preferredModel) || process.env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile",
+          providerLabel: `Groq (${(preferredProvider === "groq" && preferredModel) || process.env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile"})`,
+          message: enrichedMessage,
+          history,
+          attachments,
+        },
+        errors
+      );
+    const openrouterAttempt = () =>
+      tryOpenAiCompatible(
+        {
+          url: "https://openrouter.ai/api/v1/chat/completions",
+          apiKey: process.env.OPENROUTER_API_KEY,
+          model:
+            (preferredProvider === "openrouter" && preferredModel) ||
+            process.env.OPENROUTER_MODEL?.trim() ||
+            "meta-llama/llama-3.3-70b-instruct:free",
+          providerLabel: `OpenRouter (${(preferredProvider === "openrouter" && preferredModel) || process.env.OPENROUTER_MODEL?.trim() || "llama-3.3-70b-instruct:free"})`,
+          extraHeaders: { "X-Title": "Orbyntra" },
+          message: enrichedMessage,
+          history,
+          attachments,
+        },
+        errors
+      );
+    const openaiAttempt = () =>
+      tryOpenAiCompatible(
+        {
+          url: "https://api.openai.com/v1/chat/completions",
+          apiKey: process.env.OPENAI_API_KEY,
+          model: (preferredProvider === "openai" && preferredModel) || process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini",
+          providerLabel: `OpenAI (${(preferredProvider === "openai" && preferredModel) || process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini"})`,
+          message: enrichedMessage,
+          history,
+          attachments,
+        },
+        errors
+      );
+
+    const providerMap: Record<string, (() => Promise<ChatResult | null>)[]> = {
+      gemini: [geminiAttempt],
+      anthropic: [anthropicAttempt],
+      groq: [groqAttempt],
+      openrouter: [openrouterAttempt],
+      openai: [openaiAttempt],
+    };
+
+    const defaultOrder = hasPdf
+      ? [geminiAttempt]
+      : [geminiAttempt, anthropicAttempt, groqAttempt, openrouterAttempt, openaiAttempt];
+
+    const attempts: (() => Promise<ChatResult | null>)[] =
+      preferredProvider !== "auto" && !hasPdf && providerMap[preferredProvider]
+        ? [...providerMap[preferredProvider], ...defaultOrder.filter((fn) => !providerMap[preferredProvider].includes(fn))]
+        : defaultOrder;
 
     for (const attempt of attempts) {
       try {
         const result = await attempt();
         if (result) {
+          void recordProviderUsage(result.provider, false);
           return NextResponse.json({
             ...result,
             reply: normalizeAssistantDiagrams(result.reply),
+            citations,
           });
         }
       } catch (err) {

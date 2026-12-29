@@ -1,4 +1,12 @@
-import type { ChatMessage, ChatSession, HistoryItem } from "@/shared/types/chartbot";
+import type {
+  BrandKit,
+  ChatMessage,
+  ChatSession,
+  CreativeProject,
+  HistoryItem,
+  SavedPrompt,
+  UsageStats,
+} from "@/shared/types/chartbot";
 
 const DB_NAME = "chartbot_store_v1";
 const DB_VERSION = 1;
@@ -94,6 +102,65 @@ export async function loadSessions(): Promise<ChatSession[]> {
 
 export async function saveSessions(sessions: ChatSession[]): Promise<void> {
   await idbSet("sessions", sessions.slice(0, 60));
+}
+
+export const DEFAULT_BRAND_KIT: BrandKit = {
+  id: "default-brand",
+  name: "Orbyntra Studio",
+  primaryColor: "#ef5b3c",
+  secondaryColor: "#f59e0b",
+  accentColor: "#6366f1",
+  backgroundColor: "#0f172a",
+  fontFamily: "Inter, system-ui, sans-serif",
+  tagline: "Think, visualize, create.",
+  updatedAt: new Date().toISOString(),
+};
+
+export async function loadBrandKit(): Promise<BrandKit> {
+  const fromDb = await idbGet<BrandKit>("brand_kit");
+  return fromDb ?? DEFAULT_BRAND_KIT;
+}
+
+export async function saveBrandKit(kit: BrandKit): Promise<void> {
+  await idbSet("brand_kit", kit);
+}
+
+export async function loadProjects(): Promise<CreativeProject[]> {
+  const fromDb = await idbGet<CreativeProject[]>("projects");
+  return Array.isArray(fromDb) ? fromDb : [];
+}
+
+export async function saveProjects(projects: CreativeProject[]): Promise<void> {
+  await idbSet("projects", projects.slice(0, 60));
+}
+
+export async function loadSavedPrompts(): Promise<SavedPrompt[]> {
+  const fromDb = await idbGet<SavedPrompt[]>("saved_prompts");
+  return Array.isArray(fromDb) ? fromDb : [];
+}
+
+export async function saveSavedPrompts(prompts: SavedPrompt[]): Promise<void> {
+  await idbSet("saved_prompts", prompts.slice(0, 100));
+}
+
+export async function loadUsageStats(): Promise<UsageStats> {
+  const fromDb = await idbGet<UsageStats>("usage_stats");
+  return (
+    fromDb ?? {
+      chat: 0,
+      chart: 0,
+      image: 0,
+      edit: 0,
+      video: 0,
+      document: 0,
+      design: 0,
+      files: 0,
+    }
+  );
+}
+
+export async function saveUsageStats(stats: UsageStats): Promise<void> {
+  await idbSet("usage_stats", stats);
 }
 
 export async function clearAllStoredData(): Promise<void> {

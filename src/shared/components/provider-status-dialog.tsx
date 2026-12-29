@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type {
   ProviderConnectionState,
+  ProviderDefaults,
   ProviderStatus,
   ProviderTestResult,
 } from "@/shared/types/chartbot";
@@ -59,7 +60,25 @@ const STATE_META: Record<
 export function ProviderStatusDialog({ open, onClose }: ProviderStatusDialogProps) {
   const [status, setStatus] = useState<ProviderStatus | null>(null);
   const [loading, setLoading] = useState(false);
+  const [savingDefaults, setSavingDefaults] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const updateDefault = async (patch: Partial<ProviderDefaults>) => {
+    setSavingDefaults(true);
+    try {
+      const res = await fetch("/api/status", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (res.ok && data.defaults) {
+        setStatus((prev) => (prev ? { ...prev, defaults: data.defaults } : prev));
+      }
+    } finally {
+      setSavingDefaults(false);
+    }
+  };
 
   const runTest = useCallback(async () => {
     setLoading(true);
@@ -137,6 +156,88 @@ export function ProviderStatusDialog({ open, onClose }: ProviderStatusDialogProp
           {error && (
             <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-600 dark:text-rose-300">
               {error}
+            </div>
+          )}
+
+          {status?.usageSummary && (
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              <div className="rounded-xl border border-border bg-card/70 p-2.5">
+                <p className="text-[10px] text-muted-foreground">Total Requests</p>
+                <p className="text-sm font-bold font-mono">{status.usageSummary.totalRequests}</p>
+              </div>
+              <div className="rounded-xl border border-border bg-card/70 p-2.5">
+                <p className="text-[10px] text-muted-foreground">Failed</p>
+                <p className="text-sm font-bold font-mono text-rose-500">{status.usageSummary.failedRequests}</p>
+              </div>
+              <div className="rounded-xl border border-border bg-card/70 p-2.5">
+                <p className="text-[10px] text-muted-foreground">Active Providers</p>
+                <p className="text-sm font-bold font-mono">{Object.keys(status.usageSummary.byProvider).length}</p>
+              </div>
+            </div>
+          )}
+
+          {status?.defaults && (
+            <div className="rounded-2xl border border-border bg-card/70 p-3.5 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">Model & Provider Defaults</span>
+                {savingDefaults && <span className="text-[10px] text-primary">Saving...</span>}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <label className="space-y-1">
+                  <span className="text-[10px] text-muted-foreground">Text</span>
+                  <select
+                    value={status.defaults.textProvider}
+                    onChange={(e) => void updateDefault({ textProvider: e.target.value as ProviderDefaults["textProvider"] })}
+                    className="w-full h-8 rounded-lg border border-border bg-background px-2 text-[11px]"
+                  >
+                    <option value="auto">Auto</option>
+                    <option value="gemini">Gemini</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="anthropic">Anthropic</option>
+                    <option value="groq">Groq</option>
+                    <option value="openrouter">OpenRouter</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] text-muted-foreground">Image</span>
+                  <select
+                    value={status.defaults.imageProvider}
+                    onChange={(e) => void updateDefault({ imageProvider: e.target.value as ProviderDefaults["imageProvider"] })}
+                    className="w-full h-8 rounded-lg border border-border bg-background px-2 text-[11px]"
+                  >
+                    <option value="auto">Auto</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="gemini">Gemini</option>
+                    <option value="hf">Hugging Face</option>
+                    <option value="pollinations">Pollinations</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] text-muted-foreground">Video</span>
+                  <select
+                    value={status.defaults.videoProvider}
+                    onChange={(e) => void updateDefault({ videoProvider: e.target.value as ProviderDefaults["videoProvider"] })}
+                    className="w-full h-8 rounded-lg border border-border bg-background px-2 text-[11px]"
+                  >
+                    <option value="auto">Auto</option>
+                    <option value="fal">Fal.ai</option>
+                    <option value="replicate">Replicate</option>
+                    <option value="motion-studio">Motion Studio</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] text-muted-foreground">Embedding</span>
+                  <select
+                    value={status.defaults.embeddingProvider}
+                    onChange={(e) => void updateDefault({ embeddingProvider: e.target.value as ProviderDefaults["embeddingProvider"] })}
+                    className="w-full h-8 rounded-lg border border-border bg-background px-2 text-[11px]"
+                  >
+                    <option value="auto">Auto</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="gemini">Gemini</option>
+                  </select>
+                </label>
+              </div>
             </div>
           )}
 

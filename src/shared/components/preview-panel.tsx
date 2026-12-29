@@ -30,6 +30,8 @@ const LOADING_LABELS: Record<Exclude<GenerationKind, "chat">, string> = {
   edit: "Applying image edits & lighting…",
   video: "Composing animated video scene…",
   document: "Building & formatting document…",
+  design: "Preparing AI Design Canvas…",
+  files: "Analyzing uploaded files…",
 };
 
 export function PreviewPanel({
@@ -167,6 +169,7 @@ export function PreviewPanel({
         {closeButton}
         <ImageStudio
           artifact={artifact}
+          onUpdate={(updated) => onUpdateArtifact(updated)}
           onSendToEditor={onSendToEditor}
           onAnimateAsVideo={onAnimateAsVideo}
           onRegenerate={onRegenerateImage}

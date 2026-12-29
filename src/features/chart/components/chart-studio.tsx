@@ -14,6 +14,14 @@ import {
   Cell,
   ScatterChart,
   Scatter,
+  ZAxis,
+  ComposedChart,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  Radar,
+  Brush,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -40,10 +48,17 @@ import {
   Tag,
   Palette,
   Presentation,
+  FileDown,
+  ZoomIn,
+  Search,
+  CircleDot,
+  Hexagon,
+  Flame,
+  Layers,
 } from "lucide-react";
 import type { ChartArtifact, ChartType } from "@/shared/types/chartbot";
 import { CHART_PALETTE, computeInsights } from "@/features/chart/utils/chart-parser";
-import { exportChartAsCsv, exportChartAsPng, exportChartAsSvg } from "@/features/chart/utils/chart-export";
+import { exportChartAsCsv, exportChartAsPdf, exportChartAsPng, exportChartAsSvg } from "@/features/chart/utils/chart-export";
 import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -62,6 +77,10 @@ const CHART_TYPES: { id: ChartType; label: string; icon: React.ComponentType<{ c
   { id: "pie", label: "Pie", icon: PieIcon },
   { id: "doughnut", label: "Doughnut", icon: PieIcon },
   { id: "scatter", label: "Scatter", icon: ScatterIcon },
+  { id: "bubble", label: "Bubble", icon: CircleDot },
+  { id: "radar", label: "Radar", icon: Hexagon },
+  { id: "heatmap", label: "Heatmap", icon: Flame },
+  { id: "mixed", label: "Mixed", icon: Layers },
 ];
 
 const COLOR_THEMES: { id: string; label: string; colors: string[] }[] = [
@@ -78,9 +97,20 @@ export function ChartStudio({ artifact, onUpdate, onExportAsDocument, onNotify }
   const [showData, setShowData] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
   const [showLegend, setShowLegend] = useState(true);
+  const [showBrush, setShowBrush] = useState(false);
+  const [filterText, setFilterText] = useState("");
+  const [chartHeight, setChartHeight] = useState(artifact.heightPx ?? 360);
   const [paletteId, setPaletteId] = useState("default");
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState<string | null>(null);
+
+  const displayData = useMemo(() => {
+    const q = filterText.trim().toLowerCase();
+    if (!q) return artifact.data;
+    return artifact.data.filter((row) =>
+      Object.values(row).some((v) => String(v).toLowerCase().includes(q))
+    );
+  }, [artifact.data, filterText]);
 
   const activePalette = useMemo(
     () => COLOR_THEMES.find((t) => t.id === paletteId)?.colors ?? CHART_PALETTE,
@@ -141,6 +171,19 @@ export function ChartStudio({ artifact, onUpdate, onExportAsDocument, onNotify }
       onNotify("Chart exported as vector SVG.", "success");
     } catch (e) {
       onNotify(e instanceof Error ? e.message : "SVG export failed.", "error");
+    }
+  };
+
+  const handleExportPdf = async () => {
+    if (!chartContainerRef.current) return;
+    setExporting("pdf");
+    try {
+      await exportChartAsPdf(chartContainerRef.current, artifact.title, isDark);
+      onNotify("Chart exported as PDF.", "success");
+    } catch (e) {
+      onNotify(e instanceof Error ? e.message : "PDF export failed.", "error");
+    } finally {
+      setExporting(null);
     }
   };
 
@@ -258,6 +301,10 @@ export function ChartStudio({ artifact, onUpdate, onExportAsDocument, onNotify }
             <FileCode2 className="w-3.5 h-3.5" />
             SVG
           </Button>
+          <Button variant="outline" size="xs" onClick={handleExportPdf} disabled={exporting === "pdf"}>
+            <FileDown className="w-3.5 h-3.5 text-rose-500" />
+            {exporting === "pdf" ? "Saving..." : "PDF"}
+          </Button>
           {onExportAsDocument && (
             <Button variant="outline" size="xs" onClick={onExportAsDocument} title="Convert chart to PowerPoint slide deck">
               <Presentation className="w-3.5 h-3.5 text-amber-500" />
@@ -296,6 +343,39 @@ export function ChartStudio({ artifact, onUpdate, onExportAsDocument, onNotify }
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setShowBrush((b) => !b)}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors",
+              showBrush ? "border-primary/40 bg-primary/10 text-foreground" : "border-border text-muted-foreground hover:text-foreground"
+            )}
+            title="Toggle interactive zoom brush"
+          >
+            <ZoomIn className="w-3 h-3" />
+            Zoom
+          </button>
+          <div className="relative">
+            <Search className="w-3 h-3 text-muted-foreground absolute left-2 top-1/2 -translate-y-1/2" />
+            <input
+              value={filterText}
+              onChange={(e) => setFilterText(e.target.value)}
+              placeholder="Filter rows..."
+              className="h-7 w-28 rounded-lg border border-border bg-background/80 pl-6 pr-2 text-[11px] outline-none focus:border-primary/50"
+            />
+          </div>
+          <label className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-2 py-1 text-[10px] text-muted-foreground">
+            <span>Size</span>
+            <input
+              type="range"
+              min={260}
+              max={560}
+              step={20}
+              value={chartHeight}
+              onChange={(e) => setChartHeight(Number(e.target.value))}
+              className="w-16 accent-primary"
+            />
+          </label>
           <button
             type="button"
             onClick={() => setShowGrid((g) => !g)}
@@ -381,11 +461,88 @@ export function ChartStudio({ artifact, onUpdate, onExportAsDocument, onNotify }
       {/* Interactive Recharts Canvas */}
       <div
         ref={chartContainerRef}
-        className="relative flex-1 min-h-[320px] rounded-2xl border border-border bg-card p-4 shadow-sm"
+        style={{ height: `${chartHeight}px` }}
+        className="relative shrink-0 rounded-2xl border border-border bg-card p-4 shadow-sm"
       >
+        {artifact.chartType === "heatmap" ? (
+          <svg
+            viewBox={`0 0 ${Math.max(520, artifact.series.length * 110 + 140)} ${Math.max(260, displayData.length * 36 + 70)}`}
+            className="w-full h-full"
+          >
+            {(() => {
+              const allVals = displayData.flatMap((row) =>
+                artifact.series.map((s) => Number(row[s.key]) || 0)
+              );
+              const minV = Math.min(...allVals, 0);
+              const maxV = Math.max(...allVals, 1);
+              const span = Math.max(1e-6, maxV - minV);
+              const labelW = 120;
+              const cellW = Math.max(70, Math.floor((520 - labelW) / Math.max(1, artifact.series.length)));
+              const cellH = 30;
+              return (
+                <>
+                  {artifact.series.map((s, cIdx) => (
+                    <text
+                      key={s.key}
+                      x={labelW + cIdx * cellW + cellW / 2}
+                      y={24}
+                      textAnchor="middle"
+                      fill={axisColor}
+                      fontSize={11}
+                      fontWeight={600}
+                    >
+                      {s.label}
+                    </text>
+                  ))}
+                  {displayData.map((row, rIdx) => (
+                    <g key={rIdx}>
+                      <text
+                        x={labelW - 10}
+                        y={40 + rIdx * (cellH + 4) + cellH / 2 + 4}
+                        textAnchor="end"
+                        fill={axisColor}
+                        fontSize={11}
+                      >
+                        {String(row[artifact.xKey] ?? "").slice(0, 14)}
+                      </text>
+                      {artifact.series.map((s, cIdx) => {
+                        const val = Number(row[s.key]) || 0;
+                        const norm = (val - minV) / span;
+                        const alpha = (0.18 + norm * 0.78).toFixed(2);
+                        return (
+                          <g key={s.key}>
+                            <rect
+                              x={labelW + cIdx * cellW + 2}
+                              y={40 + rIdx * (cellH + 4)}
+                              width={cellW - 4}
+                              height={cellH}
+                              rx={6}
+                              fill={s.color || activePalette[0]}
+                              fillOpacity={alpha}
+                            />
+                            <text
+                              x={labelW + cIdx * cellW + cellW / 2}
+                              y={40 + rIdx * (cellH + 4) + cellH / 2 + 4}
+                              textAnchor="middle"
+                              fill={norm > 0.55 ? "#ffffff" : isDark ? "#e2e8f0" : "#0f172a"}
+                              fontSize={11}
+                              fontWeight={600}
+                            >
+                              {val}
+                            </text>
+                          </g>
+                        );
+                      })}
+                    </g>
+                  ))}
+                </>
+              );
+            })()}
+          </svg>
+        ) : (
         <ResponsiveContainer width="100%" height="100%">
           {artifact.chartType === "bar" ? (
-            <BarChart data={artifact.data} margin={{ top: 12, right: 20, left: 4, bottom: 8 }}>
+            <BarChart data={displayData} margin={{ top: 12, right: 20, left: 4, bottom: 8 }}>
               {showGrid && <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />}
               <XAxis dataKey={artifact.xKey} stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
               <YAxis stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
@@ -401,14 +558,15 @@ export function ChartStudio({ artifact, onUpdate, onExportAsDocument, onNotify }
                   maxBarSize={56}
                 />
               ))}
+              {showBrush && <Brush dataKey={artifact.xKey} height={22} stroke="#6366f1" />}
             </BarChart>
           ) : artifact.chartType === "line" ? (
-            <LineChart data={artifact.data} margin={{ top: 12, right: 20, left: 4, bottom: 8 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+            <LineChart data={displayData} margin={{ top: 12, right: 20, left: 4, bottom: 8 }}>
+              {showGrid && <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />}
               <XAxis dataKey={artifact.xKey} stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
               <YAxis stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
               <Tooltip contentStyle={tooltipStyle} />
-              {artifact.series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
+              {showLegend && artifact.series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
               {artifact.series.map((s) => (
                 <Line
                   key={s.key}
@@ -421,9 +579,10 @@ export function ChartStudio({ artifact, onUpdate, onExportAsDocument, onNotify }
                   activeDot={{ r: 6 }}
                 />
               ))}
+              {showBrush && <Brush dataKey={artifact.xKey} height={22} stroke="#6366f1" />}
             </LineChart>
           ) : artifact.chartType === "area" ? (
-            <AreaChart data={artifact.data} margin={{ top: 12, right: 20, left: 4, bottom: 8 }}>
+            <AreaChart data={displayData} margin={{ top: 12, right: 20, left: 4, bottom: 8 }}>
               <defs>
                 {artifact.series.map((s) => (
                   <linearGradient key={s.key} id={`grad_${s.key}`} x1="0" y1="0" x2="0" y2="1">
@@ -432,11 +591,11 @@ export function ChartStudio({ artifact, onUpdate, onExportAsDocument, onNotify }
                   </linearGradient>
                 ))}
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+              {showGrid && <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />}
               <XAxis dataKey={artifact.xKey} stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
               <YAxis stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
               <Tooltip contentStyle={tooltipStyle} />
-              {artifact.series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
+              {showLegend && artifact.series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
               {artifact.series.map((s) => (
                 <Area
                   key={s.key}
@@ -448,13 +607,48 @@ export function ChartStudio({ artifact, onUpdate, onExportAsDocument, onNotify }
                   fill={`url(#grad_${s.key})`}
                 />
               ))}
+              {showBrush && <Brush dataKey={artifact.xKey} height={22} stroke="#6366f1" />}
             </AreaChart>
+          ) : artifact.chartType === "mixed" ? (
+            <ComposedChart data={displayData} margin={{ top: 12, right: 20, left: 4, bottom: 8 }}>
+              {showGrid && <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />}
+              <XAxis dataKey={artifact.xKey} stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
+              <YAxis stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} />
+              <Tooltip contentStyle={tooltipStyle} />
+              {showLegend && <Legend wrapperStyle={{ fontSize: 12 }} />}
+              {artifact.series.map((s, idx) =>
+                idx % 2 === 0 ? (
+                  <Bar key={s.key} dataKey={s.key} name={s.label} fill={s.color} radius={[6, 6, 0, 0]} maxBarSize={44} />
+                ) : (
+                  <Line key={s.key} type="monotone" dataKey={s.key} name={s.label} stroke={s.color} strokeWidth={2.5} dot={{ r: 4 }} />
+                )
+              )}
+              {showBrush && <Brush dataKey={artifact.xKey} height={22} stroke="#6366f1" />}
+            </ComposedChart>
+          ) : artifact.chartType === "radar" ? (
+            <RadarChart data={displayData} cx="50%" cy="50%" outerRadius="75%">
+              <PolarGrid stroke={gridColor} />
+              <PolarAngleAxis dataKey={artifact.xKey} stroke={axisColor} fontSize={11} />
+              <PolarRadiusAxis stroke={axisColor} fontSize={10} />
+              <Tooltip contentStyle={tooltipStyle} />
+              {showLegend && <Legend wrapperStyle={{ fontSize: 12 }} />}
+              {artifact.series.map((s) => (
+                <Radar
+                  key={s.key}
+                  name={s.label}
+                  dataKey={s.key}
+                  stroke={s.color}
+                  fill={s.color}
+                  fillOpacity={0.28}
+                />
+              ))}
+            </RadarChart>
           ) : artifact.chartType === "pie" || artifact.chartType === "doughnut" ? (
             <PieChart>
               <Tooltip contentStyle={tooltipStyle} />
               {showLegend && <Legend wrapperStyle={{ fontSize: 12 }} />}
               <Pie
-                data={artifact.data}
+                data={displayData}
                 dataKey={primarySeries?.key || "value"}
                 nameKey={artifact.xKey}
                 cx="50%"
@@ -464,7 +658,7 @@ export function ChartStudio({ artifact, onUpdate, onExportAsDocument, onNotify }
                 paddingAngle={artifact.chartType === "doughnut" ? 3 : 1}
                 label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
               >
-                {artifact.data.map((_, idx) => (
+                {displayData.map((_, idx) => (
                   <Cell key={idx} fill={activePalette[idx % activePalette.length]} />
                 ))}
               </Pie>
@@ -473,7 +667,7 @@ export function ChartStudio({ artifact, onUpdate, onExportAsDocument, onNotify }
             <ScatterChart margin={{ top: 12, right: 20, left: 4, bottom: 8 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
               <XAxis
-                type={typeof artifact.data[0]?.[artifact.xKey] === "number" ? "number" : "category"}
+                type={typeof displayData[0]?.[artifact.xKey] === "number" ? "number" : "category"}
                 dataKey={artifact.xKey}
                 name={artifact.xKey}
                 stroke={axisColor}
@@ -486,15 +680,24 @@ export function ChartStudio({ artifact, onUpdate, onExportAsDocument, onNotify }
                 stroke={axisColor}
                 fontSize={12}
               />
+              {artifact.chartType === "bubble" && (
+                <ZAxis
+                  type="number"
+                  dataKey={artifact.series[1]?.key || primarySeries?.key || "value"}
+                  range={[80, 900]}
+                  name={artifact.series[1]?.label || "Size"}
+                />
+              )}
               <Tooltip contentStyle={tooltipStyle} cursor={{ strokeDasharray: "3 3" }} />
               <Scatter
                 name={primarySeries?.label || "Data Points"}
-                data={artifact.data}
+                data={displayData}
                 fill={primarySeries?.color || CHART_PALETTE[0]}
               />
             </ScatterChart>
           )}
         </ResponsiveContainer>
+        )}
       </div>
 
       {/* Insight summary */}

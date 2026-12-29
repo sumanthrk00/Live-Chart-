@@ -13,6 +13,9 @@ import {
   History,
   Pin,
   FileText,
+  Pencil,
+  Star,
+  Check,
 } from "lucide-react";
 import type { GenerationKind, HistoryItem, StudioKind } from "@/shared/types/chartbot";
 import { cn, formatRelativeTime } from "@/lib/utils";
@@ -25,6 +28,8 @@ interface HistorySidebarProps {
   onSelect: (item: HistoryItem) => void;
   onDelete: (id: string) => void;
   onTogglePin?: (id: string) => void;
+  onToggleFavorite?: (id: string) => void;
+  onRename?: (id: string, title: string) => void;
   onClearAll: () => void;
 }
 
@@ -58,24 +63,40 @@ export function HistorySidebar({
   onSelect,
   onDelete,
   onTogglePin,
+  onToggleFavorite,
+  onRename,
   onClearAll,
 }: HistorySidebarProps) {
   const [filter, setFilter] = useState<StudioKind | "all" | "pinned">("all");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "title">("newest");
   const [query, setQuery] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items
       .filter((item) => {
-        if (filter === "pinned" && !item.pinned) return false;
+        if (filter === "pinned" && !item.pinned && !item.favorite) return false;
         if (filter !== "all" && filter !== "pinned" && item.kind !== filter) return false;
-        if (q && !item.title.toLowerCase().includes(q) && !item.prompt.toLowerCase().includes(q)) {
+        if (
+          q &&
+          !item.title.toLowerCase().includes(q) &&
+          !item.prompt.toLowerCase().includes(q) &&
+          !(item.tags ?? []).some((t) => t.toLowerCase().includes(q))
+        ) {
           return false;
         }
         return true;
       })
-      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
-  }, [items, filter, query]);
+      .sort((a, b) => {
+        const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+        if (pinDiff !== 0) return pinDiff;
+        if (sortBy === "title") return a.title.localeCompare(b.title);
+        if (sortBy === "oldest") return a.createdAt.localeCompare(b.createdAt);
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+  }, [items, filter, query, sortBy]);
 
   if (!open) return null;
 
@@ -127,21 +148,33 @@ export function HistorySidebar({
             />
           </div>
 
-          <div className="flex items-center gap-1 overflow-x-auto">
-            {FILTERS.map((f) => (
-              <button
-                key={f.id}
-                onClick={() => setFilter(f.id)}
-                className={cn(
-                  "px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-all",
-                  filter === f.id
-                    ? "brand-gradient text-white shadow-sm"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                )}
-              >
-                {f.label}
-              </button>
-            ))}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 overflow-x-auto">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.id}
+                  onClick={() => setFilter(f.id)}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-all",
+                    filter === f.id
+                      ? "brand-gradient text-white shadow-sm"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  )}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as "newest" | "oldest" | "title")}
+              aria-label="Sort library"
+              className="h-6 rounded-lg border border-border bg-background px-1.5 text-[10px] text-muted-foreground outline-none"
+            >
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+              <option value="title">A-Z</option>
+            </select>
           </div>
         </div>
 
@@ -187,17 +220,77 @@ export function HistorySidebar({
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <KindIcon kind={item.kind} className="w-3 h-3 shrink-0" />
-                      <p className="text-xs font-semibold truncate">{item.title}</p>
-                    </div>
+                    {editingId === item.id ? (
+                      <form
+                        className="flex items-center gap-1"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (editingTitle.trim() && onRename) {
+                            onRename(item.id, editingTitle.trim());
+                          }
+                          setEditingId(null);
+                        }}
+                      >
+                        <input
+                          autoFocus
+                          value={editingTitle}
+                          onChange={(e) => setEditingTitle(e.target.value)}
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex-1 min-w-0 rounded border border-primary/50 bg-background px-1.5 py-0.5 text-xs outline-none"
+                        />
+                        <button
+                          type="submit"
+                          onClick={(e) => e.stopPropagation()}
+                          className="p-0.5 text-emerald-500"
+                        >
+                          <Check className="w-3 h-3" />
+                        </button>
+                      </form>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <KindIcon kind={item.kind} className="w-3 h-3 shrink-0" />
+                        <p className="text-xs font-semibold truncate">{item.title}</p>
+                      </div>
+                    )}
                     <p className="text-[10.5px] text-muted-foreground mt-0.5">
                       {formatRelativeTime(item.createdAt)} ·{" "}
                       <span className="capitalize">{item.kind}</span>
+                      {item.versions?.length ? ` · v${item.versions.length}` : ""}
                     </p>
                   </div>
 
                   <div className="flex items-center gap-0.5 shrink-0">
+                    {onRename && editingId !== item.id && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingId(item.id);
+                          setEditingTitle(item.title);
+                        }}
+                        title="Rename"
+                        className="opacity-0 group-hover:opacity-100 p-1 rounded-lg hover:bg-background text-muted-foreground hover:text-foreground transition-all"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                    )}
+                    {onToggleFavorite && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleFavorite(item.id);
+                        }}
+                        title={item.favorite ? "Remove favorite" : "Favorite"}
+                        className={cn(
+                          "p-1 rounded-lg hover:bg-background transition-all",
+                          item.favorite
+                            ? "text-amber-400 opacity-100"
+                            : "opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <Star className="w-3 h-3" />
+                      </button>
+                    )}
                     {onTogglePin && (
                       <button
                         onClick={(e) => {

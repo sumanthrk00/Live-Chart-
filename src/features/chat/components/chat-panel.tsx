@@ -32,6 +32,9 @@ import {
   VolumeX,
   Download,
   ChevronDown,
+  Globe,
+  Brain,
+  ShieldCheck,
 } from "lucide-react";
 import type { Attachment, ChartBotArtifact, ChartDatum, ChatMessage, GenerationKind, ImageArtifact } from "@/shared/types/chartbot";
 import { cn, copyTextToClipboard, downloadFileUrl, downloadImageAsPng, formatBytes, slugifyFilename, uid } from "@/lib/utils";
@@ -63,6 +66,12 @@ interface ChatPanelProps {
   onQuickOpenAttachment: (att: Attachment) => void;
   onAskAttachment: (att: Attachment) => void;
   onNotify: (msg: string, tone?: "success" | "error") => void;
+  researchMode?: boolean;
+  onToggleResearchMode?: () => void;
+  memoryEnabled?: boolean;
+  onToggleMemory?: () => void;
+  preferredProvider?: "auto" | "gemini" | "openai" | "anthropic" | "groq" | "openrouter";
+  onProviderChange?: (p: "auto" | "gemini" | "openai" | "anthropic" | "groq" | "openrouter") => void;
 }
 
 interface SpeechRecognitionResultLike {
@@ -417,6 +426,12 @@ export function ChatPanel({
   onQuickOpenAttachment,
   onAskAttachment,
   onNotify,
+  researchMode = false,
+  onToggleResearchMode,
+  memoryEnabled = true,
+  onToggleMemory,
+  preferredProvider = "auto",
+  onProviderChange,
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -948,23 +963,70 @@ export function ChatPanel({
                 setVoiceAutoSpeak(next);
                 if (!next && typeof window !== "undefined" && "speechSynthesis" in window) {
                   window.speechSynthesis.cancel();
-                  setSpeakingMsgId(null);
                 }
               }}
-              aria-pressed={voiceAutoSpeak}
-              title={voiceAutoSpeak ? "Voice Assistant: auto-send & read replies aloud (On)" : "Enable Voice Assistant (auto-send & read replies aloud)"}
+              title="Toggle voice read-aloud"
               className={cn(
                 "flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors",
-                voiceAutoSpeak
-                  ? "bg-primary/12 text-primary font-semibold"
-                  : "hover:bg-muted hover:text-foreground"
+                voiceAutoSpeak ? "bg-primary/10 text-primary" : "hover:bg-muted hover:text-foreground"
               )}
             >
               {voiceAutoSpeak ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
-              <span className="text-[11px] font-medium hidden sm:inline">
-                {voiceAutoSpeak ? "Auto-speak On" : "Auto-speak"}
-              </span>
+              <span className="text-[12px] font-medium">TTS</span>
             </button>
+            {onToggleResearchMode && (
+              <button
+                type="button"
+                onClick={onToggleResearchMode}
+                aria-pressed={researchMode}
+                title="AI Research Mode with verified web citations"
+                className={cn(
+                  "flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors",
+                  researchMode
+                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30"
+                    : "hover:bg-muted hover:text-foreground"
+                )}
+              >
+                <Globe className="h-3.5 w-3.5" />
+                <span className="text-[12px] font-medium">Research</span>
+              </button>
+            )}
+            {onToggleMemory && (
+              <button
+                type="button"
+                onClick={onToggleMemory}
+                aria-pressed={memoryEnabled}
+                title={memoryEnabled ? "Conversation memory enabled" : "Conversation memory paused"}
+                className={cn(
+                  "flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors",
+                  memoryEnabled
+                    ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-300"
+                    : "hover:bg-muted hover:text-foreground opacity-75"
+                )}
+              >
+                <Brain className="h-3.5 w-3.5" />
+                <span className="text-[12px] font-medium">{memoryEnabled ? "Memory On" : "Memory Off"}</span>
+              </button>
+            )}
+            {onProviderChange && (
+              <select
+                value={preferredProvider}
+                onChange={(e) =>
+                  onProviderChange(
+                    e.target.value as "auto" | "gemini" | "openai" | "anthropic" | "groq" | "openrouter"
+                  )
+                }
+                aria-label="Select AI Provider"
+                className="h-7 rounded-full border border-border/70 bg-background/80 px-2.5 text-[11px] font-medium text-foreground outline-none hover:border-primary/50"
+              >
+                <option value="auto">Provider: Auto</option>
+                <option value="gemini">Gemini</option>
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic</option>
+                <option value="groq">Groq</option>
+                <option value="openrouter">OpenRouter</option>
+              </select>
+            )}
             {mode !== "auto" && (
               <button
                 type="button"
@@ -1364,6 +1426,44 @@ export function ChatPanel({
                                 </div>
                                 <ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-primary shrink-0" />
                               </button>
+                            </div>
+                          )}
+
+                          {msg.citations && msg.citations.length > 0 && (
+                            <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                  <ShieldCheck className="w-3.5 h-3.5" />
+                                  Verified Sources ({msg.citations.length})
+                                </span>
+                                <span className="text-[10px] text-muted-foreground">
+                                  Synthesis above is AI-generated; links below are verified
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {msg.citations.map((cit, idx) => (
+                                  <a
+                                    key={`${cit.url}-${idx}`}
+                                    href={cit.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="rounded-lg border border-border/70 bg-card/80 px-2.5 py-2 hover:border-primary/50 transition-colors text-left"
+                                  >
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className="text-xs font-medium truncate text-foreground">
+                                        {cit.title}
+                                      </span>
+                                      <ArrowUpRight className="w-3 h-3 shrink-0 text-primary" />
+                                    </div>
+                                    <p className="text-[10px] text-muted-foreground mt-0.5 line-clamp-2">
+                                      {cit.snippet}
+                                    </p>
+                                    <span className="inline-block mt-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                                      {cit.source}
+                                    </span>
+                                  </a>
+                                ))}
+                              </div>
                             </div>
                           )}
 

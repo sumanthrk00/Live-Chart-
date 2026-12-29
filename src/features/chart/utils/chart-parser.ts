@@ -14,6 +14,18 @@ export const CHART_PALETTE = [
 
 export function detectChartType(prompt: string): ChartType {
   const text = prompt.toLowerCase();
+  if (/\b(bubble)\b/.test(text)) {
+    return "bubble";
+  }
+  if (/\b(radar|spider|web chart)\b/.test(text)) {
+    return "radar";
+  }
+  if (/\b(heatmap|heat map|matrix)\b/.test(text)) {
+    return "heatmap";
+  }
+  if (/\b(mixed|combo|combination|bar and line|line and bar)\b/.test(text)) {
+    return "mixed";
+  }
   if (/\b(donut|doughnut)\b/.test(text)) {
     return "doughnut";
   }
@@ -30,6 +42,46 @@ export function detectChartType(prompt: string): ChartType {
     return "line";
   }
   return "bar";
+}
+
+export function recommendChartType(rows: ChartDatum[], columns: string[]): {
+  recommended: ChartType;
+  reason: string;
+} {
+  if (!rows.length || !columns.length) {
+    return { recommended: "bar", reason: "Bar charts work well for comparing categories." };
+  }
+  const numericCols = columns.filter((c) => typeof rows[0]?.[c] === "number");
+  const textCols = columns.filter((c) => typeof rows[0]?.[c] !== "number");
+  if (numericCols.length >= 3 && rows.length <= 12) {
+    return {
+      recommended: "radar",
+      reason: `Detected ${numericCols.length} numeric metrics across ${rows.length} items — Radar or Mixed chart highlights multi-metric comparison.`,
+    };
+  }
+  if (numericCols.length >= 2 && textCols.length === 0) {
+    return {
+      recommended: "scatter",
+      reason: "All columns are numeric — Scatter or Bubble plot best reveals correlation.",
+    };
+  }
+  const firstText = String(rows[0]?.[textCols[0] ?? ""] ?? "");
+  if (/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4]|20\d{2}|\d{4}-\d{2})/i.test(firstText)) {
+    return {
+      recommended: "line",
+      reason: "Detected time-series labels — Line or Area chart shows progression over time.",
+    };
+  }
+  if (rows.length <= 6 && numericCols.length === 1) {
+    return {
+      recommended: "pie",
+      reason: `Detected ${rows.length} categories with 1 metric — Pie or Doughnut shows share clearly.`,
+    };
+  }
+  return {
+    recommended: "bar",
+    reason: `Detected ${rows.length} rows and ${numericCols.length} numeric series — Bar chart gives clear comparison.`,
+  };
 }
 
 function cleanNumber(raw: string): number | null {
@@ -56,6 +108,10 @@ function inferTitle(prompt: string, chartType: ChartType): string {
       pie: "Category Breakdown",
       doughnut: "Category Doughnut Breakdown",
       scatter: "Correlation Scatter Plot",
+      bubble: "Multi-Dimension Bubble Chart",
+      radar: "Multi-Metric Radar Chart",
+      heatmap: "Data Intensity Heatmap",
+      mixed: "Combined Bar & Line Chart",
     };
     return labelMap[chartType];
   }

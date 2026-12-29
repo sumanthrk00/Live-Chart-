@@ -61,6 +61,7 @@ export function getConfiguredProviderSummary(): ProviderStatus {
   const groqKey = Boolean(process.env.GROQ_API_KEY?.trim());
   const openrouterKey = Boolean(process.env.OPENROUTER_API_KEY?.trim());
   const openaiKey = Boolean(process.env.OPENAI_API_KEY?.trim());
+  const anthropicKey = Boolean(process.env.ANTHROPIC_API_KEY?.trim());
   const hfKey = Boolean(process.env.HF_API_TOKEN?.trim());
   const falKey = Boolean(process.env.FAL_KEY?.trim());
   const replicateKey = Boolean(process.env.REPLICATE_API_TOKEN?.trim());
@@ -71,6 +72,7 @@ export function getConfiguredProviderSummary(): ProviderStatus {
   const openrouterModel =
     process.env.OPENROUTER_MODEL?.trim() || "meta-llama/llama-3.3-70b-instruct:free";
   const openaiModel = process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
+  const anthropicModel = process.env.ANTHROPIC_MODEL?.trim() || "claude-3-5-sonnet-latest";
   const hfImageModel =
     process.env.HF_IMAGE_MODEL?.trim() || "black-forest-labs/FLUX.1-schnell";
 
@@ -97,6 +99,8 @@ export function getConfiguredProviderSummary(): ProviderStatus {
     openrouterModel,
     openaiConfigured: openaiKey,
     openaiModel,
+    anthropicConfigured: anthropicKey,
+    anthropicModel,
     hfConfigured: hfKey,
     hfImageModel,
     falConfigured: falKey,
@@ -109,11 +113,13 @@ export function getConfiguredProviderSummary(): ProviderStatus {
         : groqKey
           ? { mode: "live", provider: `Groq (${groqModel})` }
           : { mode: "demo", provider: "Local NL & CSV/Excel Parser" },
-      image: geminiKey
-        ? { mode: "live", provider: `Google Gemini (${geminiImageModel}) + Pollinations AI` }
-        : hfKey
-          ? { mode: "live", provider: `Hugging Face (${hfImageModel}) + Pollinations AI` }
-          : { mode: "live", provider: "Pollinations AI (Free Live)" },
+      image: openaiKey
+        ? { mode: "live", provider: `OpenAI (${process.env.OPENAI_IMAGE_MODEL?.trim() || "gpt-image-2.6-flare"})` }
+        : geminiKey
+          ? { mode: "live", provider: `Google Gemini (${geminiImageModel})` }
+          : hfKey
+            ? { mode: "live", provider: `Hugging Face (${hfImageModel})` }
+            : { mode: "demo", provider: "Configuration required (add OPENAI_API_KEY, GEMINI_API_KEY, FAL_KEY, or HF_API_TOKEN)" },
       edit: geminiKey
         ? { mode: "live", provider: `Google Gemini (${geminiImageModel}) + Canvas Studio` }
         : { mode: "demo", provider: "Client-side Canvas AI Filter Studio" },
@@ -125,6 +131,11 @@ export function getConfiguredProviderSummary(): ProviderStatus {
       document: geminiDocKey
         ? { mode: "live", provider: `Google Gemini (${geminiTextModel}) + PDF/PPTX/DOCX Studio` }
         : { mode: "live", provider: "Orbyntra PDF · PPTX · DOCX Studio" },
+      embedding: openaiKey
+        ? { mode: "live", provider: "OpenAI (text-embedding-3-small)" }
+        : geminiKey
+          ? { mode: "live", provider: "Google Gemini (text-embedding-004)" }
+          : { mode: "demo", provider: "Local TF-IDF / Keyword Search" },
     },
   };
 }
@@ -359,57 +370,6 @@ async function testOpenAiCompatibleProvider(opts: {
   }
 }
 
-async function testPollinations(): Promise<ProviderTestResult> {
-  const testedAt = new Date().toISOString();
-  const start = Date.now();
-  try {
-    const res = await fetch(
-      "https://image.pollinations.ai/prompt/minimal%20blue%20circle?width=256&height=256&model=turbo&nologo=true&seed=7",
-      {
-        signal: AbortSignal.timeout(9000),
-        headers: { "User-Agent": "Orbyntra/3.0" },
-      }
-    );
-    const latencyMs = Date.now() - start;
-    const ct = res.headers.get("content-type") || "";
-    if (!res.ok || !ct.startsWith("image/")) {
-      return {
-        id: "pollinations",
-        name: "Pollinations AI (Image Generation)",
-        capabilities: ["Image Generation"],
-        configured: true,
-        status: "request_failed",
-        model: "turbo / flux",
-        message: `HTTP ${res.status} (${ct || "no image"})`,
-        latencyMs,
-        testedAt,
-      };
-    }
-    return {
-      id: "pollinations",
-      name: "Pollinations AI (Image Generation)",
-      capabilities: ["Image Generation"],
-      configured: true,
-      status: "connected",
-      model: "turbo / flux",
-      message: `Verified (${latencyMs}ms)`,
-      latencyMs,
-      testedAt,
-    };
-  } catch (err) {
-    return {
-      id: "pollinations",
-      name: "Pollinations AI (Image Generation)",
-      capabilities: ["Image Generation"],
-      configured: true,
-      status: "disconnected",
-      model: "turbo / flux",
-      message: err instanceof Error ? err.message : "Unreachable",
-      testedAt,
-    };
-  }
-}
-
 async function testHuggingFace(): Promise<ProviderTestResult> {
   const testedAt = new Date().toISOString();
   const token = process.env.HF_API_TOKEN?.trim();
@@ -565,11 +525,87 @@ function pickCapabilityStatus(
   return fallbackState;
 }
 
+async function testAnthropic(): Promise<ProviderTestResult> {
+  const testedAt = new Date().toISOString();
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+  const model = process.env.ANTHROPIC_MODEL?.trim() || "claude-3-5-sonnet-latest";
+  if (!apiKey) {
+    return {
+      id: "anthropic",
+      name: "Anthropic Claude",
+      capabilities: ["Chat", "Research", "Documents"],
+      configured: false,
+      status: "configuration_required",
+      model,
+      message: "ANTHROPIC_API_KEY is not set.",
+      setupInstructions:
+        "Add ANTHROPIC_API_KEY to .env.local or Vercel Environment Variables. Get a key at https://console.anthropic.com/",
+      testedAt,
+    };
+  }
+  const start = Date.now();
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      signal: AbortSignal.timeout(7000),
+      headers: {
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 8,
+        messages: [{ role: "user", content: "Reply with OK" }],
+      }),
+    });
+    const latencyMs = Date.now() - start;
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => null);
+      const detail = errJson?.error?.message || res.statusText;
+      return {
+        id: "anthropic",
+        name: "Anthropic Claude",
+        capabilities: ["Chat", "Research", "Documents"],
+        configured: true,
+        status: "request_failed",
+        model,
+        message: `HTTP ${res.status}: ${String(detail).slice(0, 140)}`,
+        latencyMs,
+        testedAt,
+      };
+    }
+    return {
+      id: "anthropic",
+      name: "Anthropic Claude",
+      capabilities: ["Chat", "Research", "Documents"],
+      configured: true,
+      status: "connected",
+      model,
+      message: `Verified (${latencyMs}ms)`,
+      latencyMs,
+      testedAt,
+    };
+  } catch (err) {
+    return {
+      id: "anthropic",
+      name: "Anthropic Claude",
+      capabilities: ["Chat", "Research", "Documents"],
+      configured: true,
+      status: "disconnected",
+      model,
+      message: err instanceof Error ? err.message : "Network error",
+      testedAt,
+    };
+  }
+}
+
 export async function runProviderConnectivityTests(): Promise<ProviderStatus> {
   const base = getConfiguredProviderSummary();
   const results = await Promise.all([
     testGeminiText(),
     testGeminiImage(),
+    testAnthropic(),
     testOpenAiCompatibleProvider({
       id: "groq",
       name: "Groq",
@@ -605,19 +641,18 @@ export async function runProviderConnectivityTests(): Promise<ProviderStatus> {
       setupUrl: "https://platform.openai.com/api-keys",
     }),
     testHuggingFace(),
-    testPollinations(),
     testVideoProvider(),
   ]);
 
   const chatStatus = pickCapabilityStatus(
     results,
-    ["gemini-text", "groq", "openai"],
+    ["gemini-text", "anthropic", "groq", "openai"],
     "configuration_required"
   );
   const imageStatus = pickCapabilityStatus(
     results,
-    ["gemini-image", "openai", "huggingface", "pollinations"],
-    "disconnected"
+    ["openai", "gemini-image", "huggingface"],
+    "configuration_required"
   );
   const videoStatus = pickCapabilityStatus(results, ["video-provider"], "configuration_required");
 

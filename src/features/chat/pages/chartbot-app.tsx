@@ -17,13 +17,18 @@ import {
 } from "lucide-react";
 import type {
   Attachment,
+  BrandKit,
   ChartBotArtifact,
   ChatMessage,
   ChatSession,
+  CreativeProject,
   GenerationKind,
   HistoryItem,
   ImageArtifact,
   ImageEditArtifact,
+  SavedPrompt,
+  UsageStats,
+  UserProfile,
 } from "@/shared/types/chartbot";
 import { detectDocumentFormat, detectIntent, parseAspectRatio } from "@/features/chat/utils/intent";
 import { createSampleEditableImageSvg } from "@/features/image/utils/image-demo";
@@ -31,11 +36,20 @@ import { applyCanvasImageEdits, DEFAULT_EDIT_PARAMS, parseEditInstruction } from
 import { DEFAULT_VIDEO_EDIT_PARAMS, parseVideoEditInstruction } from "@/features/video/utils/video-renderer";
 import {
   clearAllStoredData,
+  DEFAULT_BRAND_KIT,
+  loadBrandKit,
   loadHistory,
+  loadProjects,
+  loadSavedPrompts,
   loadSessions,
+  loadUsageStats,
+  saveBrandKit,
   saveHistory,
   saveMessages,
+  saveProjects,
+  saveSavedPrompts,
   saveSessions,
+  saveUsageStats,
 } from "@/lib/storage";
 import { cn, uid } from "@/lib/utils";
 import { ChatSidebar } from "@/features/chat/components/chat-sidebar";
@@ -60,6 +74,31 @@ const CommandPalette = dynamic(
 );
 const ImageLightbox = dynamic(
   () => import("@/features/image/components/image-lightbox").then((m) => m.ImageLightbox),
+  { ssr: false }
+);
+const DesignCanvasStudio = dynamic(
+  () =>
+    import("@/features/canvas/components/design-canvas-studio").then(
+      (m) => m.DesignCanvasStudio
+    ),
+  { ssr: false }
+);
+const WorkspaceDialog = dynamic(
+  () =>
+    import("@/features/workspace/components/workspace-dialog").then(
+      (m) => m.WorkspaceDialog
+    ),
+  { ssr: false }
+);
+const AuthDialog = dynamic(
+  () => import("@/shared/components/auth-dialog").then((m) => m.AuthDialog),
+  { ssr: false }
+);
+const FileAssistantStudio = dynamic(
+  () =>
+    import("@/features/files/components/file-assistant-studio").then(
+      (m) => m.FileAssistantStudio
+    ),
   { ssr: false }
 );
 
@@ -90,6 +129,16 @@ export function ChartBotApp() {
   const [studioOpen, setStudioOpen] = useState(false);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
   const [providerStatusOpen, setProviderStatusOpen] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [researchMode, setResearchMode] = useState(false);
+  const [memoryEnabled, setMemoryEnabled] = useState(true);
+  const [preferredProvider, setPreferredProvider] = useState<
+    "auto" | "gemini" | "openai" | "anthropic" | "groq" | "openrouter"
+  >("auto");
+  const [designCanvasOpen, setDesignCanvasOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -103,6 +152,19 @@ export function ChartBotApp() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [loadingKind, setLoadingKind] = useState<GenerationKind | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
+  const [brandKit, setBrandKit] = useState<BrandKit>(DEFAULT_BRAND_KIT);
+  const [projects, setProjects] = useState<CreativeProject[]>([]);
+  const [savedPrompts, setSavedPrompts] = useState<SavedPrompt[]>([]);
+  const [usageStats, setUsageStats] = useState<UsageStats>({
+    chat: 0,
+    chart: 0,
+    image: 0,
+    edit: 0,
+    video: 0,
+    document: 0,
+    design: 0,
+    files: 0,
+  });
 
   const notify = useCallback((message: string, tone: "success" | "error" = "success") => {
     const id = uid("toast");
@@ -118,9 +180,22 @@ export function ChartBotApp() {
       setSidebarOpen(false);
     }
 
-    Promise.all([loadHistory(), loadSessions()]).then(([savedHistory, savedSessions]) => {
-      setHistory(savedHistory);
-      setSessions(savedSessions);
+    Promise.all([
+      loadHistory(),
+      loadSessions(),
+      loadBrandKit(),
+      loadProjects(),
+      loadSavedPrompts(),
+      loadUsageStats(),
+      fetch("/api/workspace").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]).then(([savedHistory, savedSessions, loadedKit, loadedProjects, loadedPrompts, loadedUsage, remote]) => {
+      setHistory(remote?.user && remote.history?.length ? remote.history : savedHistory);
+      setSessions(remote?.user && remote.sessions?.length ? remote.sessions : savedSessions);
+      setBrandKit(loadedKit);
+      setProjects(remote?.user && remote.projects?.length ? remote.projects : loadedProjects);
+      setSavedPrompts(loadedPrompts);
+      setUsageStats(loadedUsage);
+      if (remote?.user) setCurrentUser(remote.user);
     });
   }, []);
 
@@ -139,6 +214,18 @@ export function ChartBotApp() {
     if (!mounted) return;
     saveHistory(history);
   }, [history, mounted]);
+
+  useEffect(() => {
+    if (!mounted || !currentUser) return;
+    const timer = window.setTimeout(() => {
+      void fetch("/api/workspace", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessions, history, projects }),
+      }).catch(() => null);
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [sessions, history, projects, currentUser, mounted]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -272,6 +359,11 @@ export function ChartBotApp() {
       setMessages((prev) => [...prev, userMessage, loadingMessage]);
       setAttachments([]);
       setLoadingKind(intent);
+      setUsageStats((prev) => {
+        const next = { ...prev, [intent]: (prev[intent] || 0) + 1 };
+        void saveUsageStats(next);
+        return next;
+      });
       if (intent === "chart" || intent === "video" || intent === "document") setStudioOpen(true);
       else setStudioOpen(false);
 
@@ -281,6 +373,15 @@ export function ChartBotApp() {
         abortControllerRef.current = controller;
 
         if (intent === "chat") {
+          const tabularContext = usedAttachments
+            .filter((att) => att.rows?.length || att.textContent)
+            .map((att) =>
+              att.rows?.length
+                ? `Spreadsheet "${att.name}" (${att.rows.length} rows, columns: ${(att.columns ?? []).join(", ")}):\n${JSON.stringify(att.rows.slice(0, 30))}`
+                : `File "${att.name}":\n${(att.textContent ?? "").slice(0, 8000)}`
+            )
+            .join("\n\n");
+
           const res = await fetch("/api/chat", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -289,6 +390,10 @@ export function ChartBotApp() {
               message: prompt,
               history: historySnapshot,
               stream: true,
+              researchMode,
+              memoryEnabled,
+              preferredProvider,
+              tabularContext: tabularContext || undefined,
               attachments: usedAttachments
                 .filter((att) => (att.type === "image" || att.type === "pdf") && att.dataUrl)
                 .map((att) => ({
@@ -371,6 +476,8 @@ export function ChartBotApp() {
                               thinking: finalThinking,
                               replyMode: evt.mode ?? replyMode,
                               replyProvider: evt.provider ?? replyProvider,
+                              citations: Array.isArray(evt.citations) ? evt.citations : m.citations,
+                              researchMode,
                               status: "done",
                             }
                           : m
@@ -707,7 +814,7 @@ export function ChartBotApp() {
         setLoadingKind(null);
       }
     },
-    [mode, messages, activeArtifact, handleUpdateArtifact, recordArtifact, notify]
+    [mode, messages, activeArtifact, handleUpdateArtifact, recordArtifact, notify, researchMode, memoryEnabled, preferredProvider]
   );
 
   const handleQuickExample = useCallback(
@@ -961,15 +1068,35 @@ export function ChartBotApp() {
           handleNewChat();
         }}
         onSelectMode={(m) => {
+          if (m === "files") {
+            setFilesOpen(true);
+            return;
+          }
+          if (m === "design") {
+            setDesignCanvasOpen(true);
+            setUsageStats((prev) => {
+              const next = { ...prev, design: (prev.design || 0) + 1 };
+              void saveUsageStats(next);
+              return next;
+            });
+            return;
+          }
+          setDesignCanvasOpen(false);
           setMode(m);
           if (window.matchMedia("(max-width: 1023px)").matches) setStudioOpen(false);
         }}
         onOpenLibrary={() => setLibraryOpen(true)}
+        onOpenWorkspace={() => setWorkspaceOpen(true)}
         onSelectSession={handleSelectSession}
         onTogglePinSession={handleTogglePinSession}
+        onRenameSession={(id, title) =>
+          setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, title } : s)))
+        }
         onDeleteSession={handleDeleteSession}
         onOpenAbout={() => setAboutDialogOpen(true)}
         onToggleTheme={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+        currentUser={currentUser}
+        onOpenAuth={() => setAuthOpen(true)}
       />
 
       {/* Slide-over Library Drawer */}
@@ -984,6 +1111,14 @@ export function ChartBotApp() {
         }}
         onDelete={handleDeleteHistory}
         onTogglePin={handleTogglePin}
+        onToggleFavorite={(id) =>
+          setHistory((prev) =>
+            prev.map((h) => (h.id === id ? { ...h, favorite: !h.favorite } : h))
+          )
+        }
+        onRename={(id, title) =>
+          setHistory((prev) => prev.map((h) => (h.id === id ? { ...h, title } : h)))
+        }
         onClearAll={handleClearAll}
       />
 
@@ -1043,46 +1178,62 @@ export function ChartBotApp() {
 
         {/* Main Split Body with Floating Framed Studio */}
         <div className="flex-1 flex min-h-0 overflow-hidden px-0 pb-0 lg:px-3 lg:pb-3 gap-3">
-          <div
-            className={cn(
-              "flex flex-col min-w-0 min-h-0 transition-all",
-              studioOpen
-                ? "hidden lg:flex lg:w-[43%] lg:min-w-[380px]"
-                : "flex-1"
-            )}
-          >
-            <ChatPanel
-              messages={messages}
-              mode={mode}
-              onModeChange={setMode}
-              attachments={attachments}
-              onAddAttachments={(files) => setAttachments((prev) => [...prev, ...files])}
-              onRemoveAttachment={(id) =>
-                setAttachments((prev) => prev.filter((a) => a.id !== id))
-              }
-              isLoading={loadingKind !== null}
-              onSend={(prompt) => runGeneration(prompt, attachments, mode)}
-              onStop={handleStop}
-              onRegenerate={handleRegenerate}
-              onExportChat={handleExportChat}
-              onSelectArtifact={(art) => {
-                setActiveArtifact(art);
-                if (art.kind === "image" || art.kind === "edit") {
-                  setLightboxOpen(true);
-                } else {
-                  setStudioOpen(true);
+          {designCanvasOpen ? (
+            <section className="flex-1 flex flex-col min-w-0 min-h-0 lg:rounded-3xl border-t lg:border border-border studio-frame elevated-card overflow-hidden animate-rise">
+              <DesignCanvasStudio
+                brandKit={brandKit}
+                onClose={() => setDesignCanvasOpen(false)}
+                onNotify={notify}
+              />
+            </section>
+          ) : (
+            <div
+              className={cn(
+                "flex flex-col min-w-0 min-h-0 transition-all",
+                studioOpen
+                  ? "hidden lg:flex lg:w-[43%] lg:min-w-[380px]"
+                  : "flex-1"
+              )}
+            >
+              <ChatPanel
+                messages={messages}
+                mode={mode}
+                onModeChange={setMode}
+                attachments={attachments}
+                onAddAttachments={(files) => setAttachments((prev) => [...prev, ...files])}
+                onRemoveAttachment={(id) =>
+                  setAttachments((prev) => prev.filter((a) => a.id !== id))
                 }
-              }}
-              onRegenerateImage={handleRegenerateImage}
-              onVariationImage={handleVariationImage}
-              onQuickExample={handleQuickExample}
-              onQuickOpenAttachment={handleQuickOpenAttachment}
-              onAskAttachment={handleAskAttachment}
-              onNotify={notify}
-            />
-          </div>
+                isLoading={loadingKind !== null}
+                onSend={(prompt) => runGeneration(prompt, attachments, mode)}
+                onStop={handleStop}
+                onRegenerate={handleRegenerate}
+                onExportChat={handleExportChat}
+                onSelectArtifact={(art) => {
+                  setActiveArtifact(art);
+                  if (art.kind === "image" || art.kind === "edit") {
+                    setLightboxOpen(true);
+                  } else {
+                    setStudioOpen(true);
+                  }
+                }}
+                onRegenerateImage={handleRegenerateImage}
+                onVariationImage={handleVariationImage}
+                onQuickExample={handleQuickExample}
+                onQuickOpenAttachment={handleQuickOpenAttachment}
+                onAskAttachment={handleAskAttachment}
+                onNotify={notify}
+                researchMode={researchMode}
+                onToggleResearchMode={() => setResearchMode((r) => !r)}
+                memoryEnabled={memoryEnabled}
+                onToggleMemory={() => setMemoryEnabled((m) => !m)}
+                preferredProvider={preferredProvider}
+                onProviderChange={setPreferredProvider}
+              />
+            </div>
+          )}
 
-          {studioOpen && (
+          {!designCanvasOpen && studioOpen && (
             <section className="flex-1 flex flex-col min-w-0 min-h-0 lg:rounded-3xl border-t lg:border border-border studio-frame elevated-card overflow-hidden animate-rise">
               <PreviewPanel
                 artifact={activeArtifact}
@@ -1129,6 +1280,32 @@ export function ChartBotApp() {
       <ProviderStatusDialog
         open={providerStatusOpen}
         onClose={() => setProviderStatusOpen(false)}
+      />
+
+      <WorkspaceDialog
+        open={workspaceOpen}
+        onClose={() => setWorkspaceOpen(false)}
+        projects={projects}
+        onSaveProjects={(next) => {
+          setProjects(next);
+          void saveProjects(next);
+        }}
+        brandKit={brandKit}
+        onSaveBrandKit={(next) => {
+          setBrandKit(next);
+          void saveBrandKit(next);
+        }}
+        savedPrompts={savedPrompts}
+        onSavePrompts={(next) => {
+          setSavedPrompts(next);
+          void saveSavedPrompts(next);
+        }}
+        usageStats={usageStats}
+        onUsePrompt={(prompt, kind) => {
+          setDesignCanvasOpen(false);
+          runGeneration(prompt, [], kind);
+        }}
+        onNotify={notify}
       />
 
       <ImageLightbox
@@ -1180,6 +1357,38 @@ export function ChartBotApp() {
           setActiveArtifact(item.artifact);
           setStudioOpen(true);
         }}
+      />
+
+      <AuthDialog
+        open={authOpen}
+        onClose={() => setAuthOpen(false)}
+        user={currentUser}
+        onAuthChange={async (nextUser) => {
+          setCurrentUser(nextUser);
+          if (nextUser) {
+            const res = await fetch("/api/workspace").catch(() => null);
+            const data = res && res.ok ? await res.json() : null;
+            if (data?.history?.length) setHistory(data.history);
+            if (data?.sessions?.length) setSessions(data.sessions);
+            if (data?.projects?.length) setProjects(data.projects);
+            await fetch("/api/workspace", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ sessions, history, projects }),
+            }).catch(() => null);
+          }
+        }}
+        onNotify={notify}
+      />
+
+      <FileAssistantStudio
+        open={filesOpen}
+        onClose={() => setFilesOpen(false)}
+        onSaveReport={(title, content) => {
+          runGeneration(`Create a PDF report titled "${title}":\n${content}`, [], "document");
+          setFilesOpen(false);
+        }}
+        onNotify={notify}
       />
 
       {toast && (

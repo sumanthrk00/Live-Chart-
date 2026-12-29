@@ -16,8 +16,13 @@ import {
   Info,
   Volume2,
   VolumeX,
+  Undo2,
+  Redo2,
+  Sparkles,
+  SplitSquareHorizontal,
+  Loader2,
 } from "lucide-react";
-import type { VideoArtifact, VideoEditParams } from "@/shared/types/chartbot";
+import type { CropAspect, VideoArtifact, VideoEditParams } from "@/shared/types/chartbot";
 import {
   buildVideoFilterString,
   DEFAULT_VIDEO_EDIT_PARAMS,
@@ -49,6 +54,13 @@ export function VideoStudio({ artifact, onUpdate, onNotify }: VideoStudioProps) 
   const [activeTab, setActiveTab] = useState<VideoTab>("look");
   const [progress, setProgress] = useState(0);
   const [exportProgress, setExportProgress] = useState<number | null>(null);
+  const [undoStack, setUndoStack] = useState<VideoEditParams[]>([]);
+  const [redoStack, setRedoStack] = useState<VideoEditParams[]>([]);
+  const [showJobGen, setShowJobGen] = useState(false);
+  const [jobPrompt, setJobPrompt] = useState("");
+  const [jobAspect, setJobAspect] = useState<"16:9" | "9:16" | "1:1">("16:9");
+  const [jobStatusText, setJobStatusText] = useState<string | null>(null);
+  const [jobProgress, setJobProgress] = useState<number>(0);
   const progressRef = useRef(0);
 
   const edit: VideoEditParams = {
@@ -58,8 +70,13 @@ export function VideoStudio({ artifact, onUpdate, onNotify }: VideoStudioProps) 
 
   const updateEdit = <K extends keyof VideoEditParams>(
     key: K,
-    value: VideoEditParams[K]
+    value: VideoEditParams[K],
+    recordUndo = true
   ) => {
+    if (recordUndo) {
+      setUndoStack((prev) => [...prev.slice(-14), edit]);
+      setRedoStack([]);
+    }
     const next: VideoEditParams = { ...edit, [key]: value };
     if (key === "trimStart" && typeof value === "number" && value >= next.trimEnd - 0.08) {
       next.trimEnd = Math.min(1, value + 0.08);
@@ -68,6 +85,78 @@ export function VideoStudio({ artifact, onUpdate, onNotify }: VideoStudioProps) 
       next.trimStart = Math.max(0, value - 0.08);
     }
     onUpdate({ ...artifact, editParams: next });
+  };
+
+  const handleUndo = () => {
+    const prev = undoStack[undoStack.length - 1];
+    if (!prev) return;
+    setUndoStack((s) => s.slice(0, -1));
+    setRedoStack((s) => [...s, edit]);
+    onUpdate({ ...artifact, editParams: prev });
+  };
+
+  const handleRedo = () => {
+    const next = redoStack[redoStack.length - 1];
+    if (!next) return;
+    setRedoStack((s) => s.slice(0, -1));
+    setUndoStack((s) => [...s, edit]);
+    onUpdate({ ...artifact, editParams: next });
+  };
+
+  const handleSplitAtPlayhead = () => {
+    const pts = Array.from(new Set([...(edit.splitPoints ?? []), Number(progress.toFixed(2))])).sort(
+      (a, b) => a - b
+    );
+    updateEdit("splitPoints", pts);
+    onNotify(`Split marker added at ${(progress * artifact.durationSec).toFixed(1)}s`, "success");
+  };
+
+  const handleStartAsyncVideoJob = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!jobPrompt.trim() || jobStatusText) return;
+    setJobStatusText("Queueing video job...");
+    setJobProgress(10);
+    try {
+      const res = await fetch("/api/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "video",
+          prompt: jobPrompt.trim(),
+          aspectRatio: jobAspect,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.job?.id) throw new Error(data.error || "Failed to start video job.");
+      const jobId = data.job.id as string;
+
+      const poll = async () => {
+        const jr = await fetch(`/api/jobs?id=${encodeURIComponent(jobId)}`);
+        const jd = await jr.json();
+        const job = jd.job;
+        if (!job) {
+          setJobStatusText(null);
+          return;
+        }
+        setJobProgress(job.progress ?? 50);
+        setJobStatusText(job.message || "Processing...");
+        if (job.status === "completed" && job.artifact) {
+          setJobStatusText(null);
+          setShowJobGen(false);
+          onUpdate(job.artifact);
+          onNotify("Background video generation completed!", "success");
+        } else if (job.status === "failed") {
+          setJobStatusText(null);
+          onNotify(job.error || "Video job failed.", "error");
+        } else {
+          window.setTimeout(() => void poll(), 1200);
+        }
+      };
+      window.setTimeout(() => void poll(), 800);
+    } catch (err) {
+      setJobStatusText(null);
+      onNotify(err instanceof Error ? err.message : "Could not start job.", "error");
+    }
   };
 
   useEffect(() => {
@@ -555,29 +644,156 @@ export function VideoStudio({ artifact, onUpdate, onNotify }: VideoStudioProps) 
                   className="h-4 w-4 accent-[#f76b45] rounded"
                 />
               </label>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
+                <div className="flex items-center gap-1.5">
+                  <Button type="button" variant="outline" size="xs" onClick={handleSplitAtPlayhead}>
+                    <SplitSquareHorizontal className="w-3.5 h-3.5" />
+                    Split at {(progress * artifact.durationSec).toFixed(1)}s
+                  </Button>
+                  <Button type="button" variant="outline" size="xs" onClick={handleUndo} disabled={undoStack.length === 0}>
+                    <Undo2 className="w-3.5 h-3.5" />
+                  </Button>
+                  <Button type="button" variant="outline" size="xs" onClick={handleRedo} disabled={redoStack.length === 0}>
+                    <Redo2 className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-muted-foreground">Volume</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={edit.muted ? 0 : (edit.volume ?? 1)}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      updateEdit("volume", v);
+                      if (videoRef.current) videoRef.current.volume = v;
+                    }}
+                    className="w-20 accent-[#f76b45] h-1.5"
+                  />
+                </div>
+              </div>
+              {(edit.splitPoints?.length ?? 0) > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-muted-foreground">Splits:</span>
+                  {edit.splitPoints?.map((pt, idx) => (
+                    <span key={idx} className="px-2 py-0.5 rounded-full bg-muted border border-border font-mono">
+                      {(pt * artifact.durationSec).toFixed(1)}s
+                    </span>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => updateEdit("splitPoints", [])}
+                    className="text-muted-foreground hover:text-foreground underline"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
           {activeTab === "transform" && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="outline"
-                size="xs"
-                onClick={() =>
-                  updateEdit("rotation", (((edit.rotation || 0) + 90) % 360) as 0 | 90 | 180 | 270)
-                }
-              >
-                <RotateCw className="w-3.5 h-3.5" />
-                Rotate 90° ({edit.rotation}°)
-              </Button>
-              <Button
-                variant={edit.flipHorizontal ? "secondary" : "outline"}
-                size="xs"
-                onClick={() => updateEdit("flipHorizontal", !edit.flipHorizontal)}
-              >
-                <FlipHorizontal2 className="w-3.5 h-3.5" />
-                Flip Horizontal
-              </Button>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="xs"
+                  onClick={() =>
+                    updateEdit("rotation", (((edit.rotation || 0) + 90) % 360) as 0 | 90 | 180 | 270)
+                  }
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                  Rotate 90° ({edit.rotation}°)
+                </Button>
+                <Button
+                  variant={edit.flipHorizontal ? "secondary" : "outline"}
+                  size="xs"
+                  onClick={() => updateEdit("flipHorizontal", !edit.flipHorizontal)}
+                >
+                  <FlipHorizontal2 className="w-3.5 h-3.5" />
+                  Flip Horizontal
+                </Button>
+                <Button
+                  variant={showJobGen ? "secondary" : "outline"}
+                  size="xs"
+                  onClick={() => setShowJobGen((v) => !v)}
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-primary" />
+                  Async AI Video Job
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] text-muted-foreground">Transition:</span>
+                {(["none", "fade", "slide", "zoom"] as const).map((tr) => (
+                  <button
+                    key={tr}
+                    type="button"
+                    onClick={() => updateEdit("transition", tr)}
+                    className={cn(
+                      "px-2.5 py-1 rounded-lg text-[11px] capitalize border transition-colors",
+                      (edit.transition ?? "none") === tr
+                        ? "brand-gradient text-white border-transparent"
+                        : "border-border text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {tr}
+                  </button>
+                ))}
+                <span className="text-[11px] text-muted-foreground ml-2">Aspect:</span>
+                {(["original", "16:9", "9:16", "1:1", "4:3"] as CropAspect[]).map((ar) => (
+                  <button
+                    key={ar}
+                    type="button"
+                    onClick={() => updateEdit("cropAspect", ar)}
+                    className={cn(
+                      "px-2 py-1 rounded-lg text-[11px] border transition-colors",
+                      (edit.cropAspect ?? "original") === ar
+                        ? "brand-gradient text-white border-transparent"
+                        : "border-border text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {ar}
+                  </button>
+                ))}
+              </div>
+              {showJobGen && (
+                <form onSubmit={handleStartAsyncVideoJob} className="rounded-xl border border-border bg-background/70 p-2.5 space-y-2">
+                  <div className="flex gap-2">
+                    <input
+                      value={jobPrompt}
+                      onChange={(e) => setJobPrompt(e.target.value)}
+                      placeholder="Describe a new AI video scene..."
+                      className="flex-1 h-8 rounded-lg border border-border bg-background px-2.5 text-xs outline-none"
+                    />
+                    <select
+                      value={jobAspect}
+                      onChange={(e) => setJobAspect(e.target.value as "16:9" | "9:16" | "1:1")}
+                      className="h-8 rounded-lg border border-border bg-background px-2 text-xs"
+                    >
+                      <option value="16:9">16:9</option>
+                      <option value="9:16">9:16</option>
+                      <option value="1:1">1:1</option>
+                    </select>
+                    <Button type="submit" size="xs" disabled={Boolean(jobStatusText)}>
+                      {jobStatusText ? <Loader2 className="w-3 h-3 animate-spin" /> : "Generate"}
+                    </Button>
+                  </div>
+                  {jobStatusText && (
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[10px] text-muted-foreground">
+                        <span>{jobStatusText}</span>
+                        <span>{jobProgress}%</span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                        <div className="h-full brand-gradient transition-all" style={{ width: `${jobProgress}%` }} />
+                      </div>
+                    </div>
+                  )}
+                </form>
+              )}
             </div>
           )}
 
